@@ -1,29 +1,34 @@
 @import "tailwindcss";
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/inter/700.css";
 
 :root {
-  --background: #f6f7f8;
-  --surface: #ffffff;
-  --foreground: #111827;
-  --muted-foreground: #4b5563;
-  --border: #e2e5e9;
-  --accent: #1b365d;
-  --accent-hover: #142947;
+  --bg-canvas: #f7f8fa;
+  --bg-surface: #ffffff;
+  --bg-sidebar: #142b26;
+  --accent: #176b50;
+  --accent-hover: #125640;
+  --text-primary: #17221e;
+  --text-muted: #68736e;
+  --border-subtle: #e0e5e2;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-surface: var(--surface);
-  --color-foreground: var(--foreground);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
+  --color-background: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-sidebar: var(--bg-sidebar);
   --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --color-foreground: var(--text-primary);
+  --color-muted: var(--text-muted);
+  --color-border: var(--border-subtle);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
 }

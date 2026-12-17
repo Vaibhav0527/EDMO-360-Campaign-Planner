@@ -1,6 +1,6 @@
 import { UserRole, WorkflowState } from "@prisma/client";
 import { describe, expect, it } from "vitest";
-import { assertMarketingRole, type AuthenticatedUser } from "@/lib/auth/session";
+import { assertMarketingRole, type AuthenticatedUser } from "@/lib/auth/roles";
 import { getEnv, resetEnvCache } from "@/lib/env";
 import {
   ForbiddenError,
@@ -98,6 +98,7 @@ describe("Phase 1 Foundation", () => {
       const env = getEnv({
         DATABASE_URL: "postgresql://user:pass@localhost:6543/postgres",
         DIRECT_URL: "postgresql://user:pass@localhost:5432/postgres",
+        AUTH_SECRET: "test-auth-secret-at-least-16-chars",
         TEXT_GENERATOR_PROVIDER: "template",
         NODE_ENV: "test",
       });
@@ -110,6 +111,7 @@ describe("Phase 1 Foundation", () => {
         getEnv({
           DATABASE_URL: "postgresql://user:pass@localhost:6543/postgres",
           DIRECT_URL: "postgresql://user:pass@localhost:5432/postgres",
+          AUTH_SECRET: "test-auth-secret-at-least-16-chars",
           TEXT_GENERATOR_PROVIDER: "llm",
           NODE_ENV: "test",
         }),

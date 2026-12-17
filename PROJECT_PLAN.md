@@ -79,19 +79,25 @@ BRIEF_DRAFT
 
 ---
 
-## 5. Implementation Progress
+## 5. Implementation Progress (8-Step Roadmap)
 
-- **Phase 1 — Foundation & Database Architecture (Complete)**
-  - [x] Next.js App Router, TypeScript strict mode, Tailwind CSS v4, ESLint, pnpm setup
-  - [x] Prisma PostgreSQL (Supabase) schema with all 10 models, enums, unique constraints, and relations
-  - [x] Explicit workflow state machine (`src/lib/workflow/state-machine.ts`)
-  - [x] Zod environment validation (`src/lib/env.ts`) and request schemas (`src/lib/validation/`)
+- **Step 1 — Project Setup, Database Schema, Migrations, Seed & Env Validation (Complete)**
+  - [x] Next.js App Router, TypeScript strict mode, Tailwind CSS v4 (`@tailwindcss/postcss`), ESLint, `pnpm`
+  - [x] Prisma PostgreSQL (Supabase) schema (`10` models, enums, unique constraints, cascades) & initial migration (`20261217194124_init`)
+  - [x] Explicit workflow state machine (`src/lib/workflow/state-machine.ts`) & Zod validation (`src/lib/env.ts`, `src/lib/validation/`)
   - [x] Typed error hierarchy & API error normalizer (`src/lib/errors.ts`)
-  - [x] Server-side role guard (`src/lib/auth/session.ts`) & repositories (`src/lib/repositories/`)
-  - [x] Fictional seed script (`prisma/seed.ts`) & `.env.example`
-  - [x] Health endpoint (`/api/health`) & Light-mode foundation UI
-  - [x] Phase 1 unit tests (`tests/phase1-foundation.test.ts`)
-- **Phase 2 — Brief & Recommendations Engine (Pending)**
-- **Phase 3 — Draft Generation, Compliance Checks & Asset Versioning (Pending)**
-- **Phase 4 — Launch Gate, Audit Log Viewer & Full Interactive UI (Pending)**
-- **Phase 5 — Stretch Plain-Language Chat Panel, Final Test Suite & README (Pending)**
+  - [x] Fictional seed script (`prisma/seed.ts`) & `/api/health` endpoint
+- **Step 2 — Authentication, Authorization & Enterprise Design Foundation (Complete)**
+  - [x] Auth.js v5 Credentials provider with `bcryptjs` password hashing (`20261217195608_add_user_password_hash`)
+  - [x] Two fictional `@connected.example.edu` demo accounts (`MARKETING` & `ADMISSIONS`)
+  - [x] Next.js 16 `src/proxy.ts` direct URL protection + `sanitizeCallbackUrl` open-redirect guard + `no-store` cache headers
+  - [x] Server-side API role enforcement (`requireMarketingUser` returning `401`/`403`)
+  - [x] Enterprise light-mode workspace (`#F7F8FA`, `#FFFFFF`, `#142B26` sidebar, `#176B50` accent, Inter, Lucide)
+  - [x] Pages: `/login`, `/` (Overview), `/planner` (`Brief → Plan → Assets → Review → Launch`), `/activity`, `/profile`, `/access-denied`
+  - [x] Unit tests (`tests/phase1-foundation.test.ts`, `tests/phase2-auth.test.ts`) & Playwright E2E suite (`e2e/auth-rbac-ui.spec.ts`)
+- **Step 3 — Event Brief Form & Persistence (Pending)**
+- **Step 4 — Channel Recommendations Engine & Plan Approval Gate (Pending)**
+- **Step 5 — Text Generation Provider Interface (`TemplateTextGenerator` & `LLMTextGenerator`) (Pending)**
+- **Step 6 — Draft Assets, Regeneration, Versioning & Server-Enforced Compliance Checks (Pending)**
+- **Step 7 — Launch Gate, Simulated Live Summary & Audit Trail Integration (Pending)**
+- **Step 8 — Stretch Plain-Language Chat Panel, Final Test Suite, README & Deployment (Pending)**

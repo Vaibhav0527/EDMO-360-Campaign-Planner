@@ -15,6 +15,9 @@ const envSchema = z.object({
       (val) => val.startsWith("postgresql://") || val.startsWith("postgres://"),
       "DIRECT_URL must be a valid PostgreSQL connection string",
     ),
+  AUTH_SECRET: z
+    .string()
+    .min(16, "AUTH_SECRET must be at least 16 characters"),
   TEXT_GENERATOR_PROVIDER: z.enum(["template", "llm"]).default("template"),
   OPENAI_API_KEY: z.string().optional().default(""),
   GEMINI_API_KEY: z.string().optional().default(""),

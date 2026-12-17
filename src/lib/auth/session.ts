@@ -1,69 +1,76 @@
 import { UserRole } from "@prisma/client";
-import { ForbiddenError, UnauthorizedError } from "@/lib/errors";
-import { findUserByEmail, findUserById } from "@/lib/repositories/user.repository";
+import { redirect } from "next/navigation";
+import { auth } from "@/auth";
+import { UnauthorizedError } from "@/lib/errors";
+import { findUserById } from "@/lib/repositories/user.repository";
+import {
+  assertMarketingRole,
+  type AuthenticatedUser,
+} from "@/lib/auth/roles";
 
-export interface AuthenticatedUser {
-  id: string;
-  email: string;
-  name: string;
-  role: UserRole;
-  title: string;
-}
-
-export const ROLE_HEADER_USER_ID = "x-edmo-user-id";
-export const ROLE_HEADER_USER_EMAIL = "x-edmo-user-email";
-export const ROLE_COOKIE_USER_EMAIL = "edmo_user_email";
+export { assertMarketingRole, type AuthenticatedUser };
 
 /**
- * Resolves the acting user from request headers or cookies.
- * Defaults to no user if neither is provided so API routes fail closed.
+ * Resolves the currently authenticated user from the signed Auth.js session
+ * and verifies their authoritative role directly from PostgreSQL.
+ * Never trusts client-provided headers or role claims.
  */
-export async function resolveRequestUser(
-  headers: Headers,
-  cookieEmail?: string,
-): Promise<AuthenticatedUser> {
-  const userId = headers.get(ROLE_HEADER_USER_ID)?.trim();
-  if (userId) {
-    const user = await findUserById(userId);
-    if (!user) {
-      throw new UnauthorizedError("Unknown user ID in request header");
-    }
-    return user;
+export async function getServerSessionUser(): Promise<AuthenticatedUser | null> {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return null;
   }
 
-  const email =
-    headers.get(ROLE_HEADER_USER_EMAIL)?.trim() ?? cookieEmail?.trim();
-  if (email) {
-    const user = await findUserByEmail(email);
-    if (!user) {
-      throw new UnauthorizedError("Unknown user email in session");
-    }
-    return user;
+  const dbUser = await findUserById(userId);
+  if (!dbUser) {
+    return null;
   }
 
-  throw new UnauthorizedError(
-    "Missing user identity. Provide x-edmo-user-email or sign in via role switcher.",
-  );
+  return {
+    id: dbUser.id,
+    email: dbUser.email,
+    name: dbUser.name,
+    role: dbUser.role,
+    title: dbUser.title,
+  };
+}
+
+export async function requireAuthenticatedUser(): Promise<AuthenticatedUser> {
+  const user = await getServerSessionUser();
+  if (!user) {
+    throw new UnauthorizedError("Authentication required");
+  }
+  return user;
 }
 
 /**
- * Enforces that the acting user has the MARKETING role.
- * Admissions advisors are blocked on the server with 403 Forbidden.
+ * Server-side API guard: enforces authentication (401) and MARKETING role (403).
  */
-export function assertMarketingRole(user: AuthenticatedUser): void {
-  if (user.role !== UserRole.MARKETING) {
-    throw new ForbiddenError(
-      "Admissions advisors cannot access the campaign planner",
-      { role: user.role, email: user.email },
-    );
-  }
-}
-
-export async function requireMarketingUser(
-  headers: Headers,
-  cookieEmail?: string,
-): Promise<AuthenticatedUser> {
-  const user = await resolveRequestUser(headers, cookieEmail);
+export async function requireMarketingUser(): Promise<AuthenticatedUser> {
+  const user = await requireAuthenticatedUser();
   assertMarketingRole(user);
+  return user;
+}
+
+/**
+ * Server Component page guard for any authenticated route (/profile, /access-denied).
+ */
+export async function requireAuthenticatedPageAccess(): Promise<AuthenticatedUser> {
+  const user = await getServerSessionUser();
+  if (!user) {
+    redirect("/login");
+  }
+  return user;
+}
+
+/**
+ * Server Component page guard for MARKETING-only workspace pages.
+ */
+export async function requireMarketingPageAccess(): Promise<AuthenticatedUser> {
+  const user = await requireAuthenticatedPageAccess();
+  if (user.role !== UserRole.MARKETING) {
+    redirect("/access-denied");
+  }
   return user;
 }

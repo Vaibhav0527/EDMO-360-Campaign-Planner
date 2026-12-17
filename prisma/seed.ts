@@ -4,20 +4,26 @@ import {
   UserRole,
   WorkflowState,
 } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
 async function main() {
+  const marketingPasswordHash = await bcrypt.hash("Marketing@2026!", 10);
+  const admissionsPasswordHash = await bcrypt.hash("Admissions@2026!", 10);
+
   const marketingUser = await prisma.user.upsert({
     where: { email: "maya.chen@connected.example.edu" },
     update: {
       name: "Maya Chen",
+      passwordHash: marketingPasswordHash,
       role: UserRole.MARKETING,
       title: "Director of Enrollment Marketing",
     },
     create: {
       email: "maya.chen@connected.example.edu",
       name: "Maya Chen",
+      passwordHash: marketingPasswordHash,
       role: UserRole.MARKETING,
       title: "Director of Enrollment Marketing",
     },
@@ -27,12 +33,14 @@ async function main() {
     where: { email: "alex.rivera@connected.example.edu" },
     update: {
       name: "Alex Rivera",
+      passwordHash: admissionsPasswordHash,
       role: UserRole.ADMISSIONS,
       title: "Senior Admissions Advisor",
     },
     create: {
       email: "alex.rivera@connected.example.edu",
       name: "Alex Rivera",
+      passwordHash: admissionsPasswordHash,
       role: UserRole.ADMISSIONS,
       title: "Senior Admissions Advisor",
     },
