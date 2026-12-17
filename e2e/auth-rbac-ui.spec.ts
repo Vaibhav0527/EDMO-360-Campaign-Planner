@@ -106,9 +106,17 @@ test.describe("EDMO 360 Step 2: DB Health, Auth, RBAC & Responsive UI", () => {
     await expect(
       page.getByRole("heading", { name: "Campaign Planner" }),
     ).toBeVisible();
+    const briefSelect = page.getByLabel("Brief:");
+    const mbaOption = await briefSelect
+      .locator("option", { hasText: "Online MBA Spring Information Webinar" })
+      .first()
+      .getAttribute("value");
+    if (mbaOption) {
+      await briefSelect.selectOption(mbaOption);
+    }
     await page.getByRole("button", { name: /Plan/ }).click();
     await expect(
-      page.getByRole("heading", { name: "Channel Recommendations" }),
+      page.getByRole("heading", { name: "Channel Comparison" }),
     ).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "03-planner-desktop.png"),

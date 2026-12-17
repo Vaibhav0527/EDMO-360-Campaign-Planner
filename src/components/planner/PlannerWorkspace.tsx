@@ -1,13 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Calendar, CheckCircle2, Clock, Target } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Clock, Plus } from "lucide-react";
+import type { WorkflowState } from "@prisma/client";
 import {
   WorkflowNav,
   type PlannerStage,
 } from "@/components/workspace/WorkflowNav";
+import {
+  BriefForm,
+  buildBriefFormValues,
+} from "@/components/planner/BriefForm";
+import {
+  PlanComparison,
+  type SerializedRecommendation,
+} from "@/components/planner/PlanComparison";
 import { WORKFLOW_STATE_LABELS } from "@/lib/workflow/state-machine";
-import type { WorkflowState } from "@prisma/client";
 
 export interface PlannerBriefSummary {
   id: string;
@@ -16,64 +25,156 @@ export interface PlannerBriefSummary {
   program: string;
   title: string;
   dateTime: string;
+  timezone: string;
   audience: string;
   registrationGoal: number;
   paidBudget: number;
   workflowState: WorkflowState;
-  recommendations: Array<{
+  plan: {
     id: string;
-    channel: string;
-    audience: string;
-    reason: string;
-    editedBudget: number;
-    costPerRegistration: string;
-    estimatedRegistrations: number;
-    isSelected: boolean;
-  }>;
+    status: "DRAFT" | "APPROVED";
+    totalSelectedBudget: number;
+    totalEstimatedRegistrations: number;
+    approvedAt: string | null;
+  } | null;
+  recommendations: SerializedRecommendation[];
 }
 
 interface PlannerWorkspaceProps {
-  briefs: PlannerBriefSummary[];
+  initialBriefs: PlannerBriefSummary[];
   initialBriefId?: string;
 }
 
+function serializeApiBrief(raw: unknown): PlannerBriefSummary {
+  const b = raw as {
+    id: string;
+    institution: string;
+    eventType: string;
+    program: string;
+    title: string;
+    dateTime: string | Date;
+    timezone: string;
+    audience: string;
+    registrationGoal: number;
+    paidBudget: number;
+    workflowState: WorkflowState;
+    plan?: {
+      id: string;
+      status: "DRAFT" | "APPROVED";
+      totalSelectedBudget: number;
+      totalEstimatedRegistrations: number;
+      approvedAt: string | Date | null;
+    } | null;
+    recommendations?: Array<{
+      id: string;
+      channel: string;
+      audience: string;
+      reason: string;
+      recommendedBudget: number;
+      editedBudget: number;
+      costPerRegistration: string | number | { toString(): string };
+      estimatedRegistrations: number;
+      isSelected: boolean;
+    }>;
+  };
+
+  return {
+    id: b.id,
+    institution: b.institution,
+    eventType: b.eventType,
+    program: b.program,
+    title: b.title,
+    dateTime:
+      typeof b.dateTime === "string" ? b.dateTime : b.dateTime.toISOString(),
+    timezone: b.timezone ?? "America/New_York",
+    audience: b.audience,
+    registrationGoal: b.registrationGoal,
+    paidBudget: b.paidBudget,
+    workflowState: b.workflowState,
+    plan: b.plan
+      ? {
+          id: b.plan.id,
+          status: b.plan.status,
+          totalSelectedBudget: b.plan.totalSelectedBudget,
+          totalEstimatedRegistrations: b.plan.totalEstimatedRegistrations,
+          approvedAt: b.plan.approvedAt
+            ? typeof b.plan.approvedAt === "string"
+              ? b.plan.approvedAt
+              : b.plan.approvedAt.toISOString()
+            : null,
+        }
+      : null,
+    recommendations: (b.recommendations ?? []).map((r) => ({
+      id: r.id,
+      channel: r.channel,
+      audience: r.audience,
+      reason: r.reason,
+      recommendedBudget: r.recommendedBudget,
+      editedBudget: r.editedBudget,
+      costPerRegistration: String(r.costPerRegistration),
+      estimatedRegistrations: r.estimatedRegistrations,
+      isSelected: r.isSelected,
+    })),
+  };
+}
+
 export function PlannerWorkspace({
-  briefs,
+  initialBriefs,
   initialBriefId,
 }: PlannerWorkspaceProps) {
+  const router = useRouter();
+  const [briefs, setBriefs] = useState<PlannerBriefSummary[]>(initialBriefs);
+  const [isCreatingNew, setIsCreatingNew] = useState<boolean>(
+    initialBriefs.length === 0,
+  );
   const [selectedBriefId, setSelectedBriefId] = useState<string>(
-    initialBriefId ?? briefs[0]?.id ?? "",
+    initialBriefId ?? initialBriefs[0]?.id ?? "",
   );
   const [activeStage, setActiveStage] = useState<PlannerStage>("brief");
 
-  const activeBrief = briefs.find((b) => b.id === selectedBriefId) ?? briefs[0];
+  const activeBrief = isCreatingNew
+    ? null
+    : (briefs.find((b) => b.id === selectedBriefId) ?? briefs[0] ?? null);
 
-  if (!activeBrief) {
-    return (
-      <div className="rounded-lg border border-[#E0E5E2] bg-white p-10 text-center">
-        <Target className="mx-auto h-7 w-7 text-[#68736E]" />
-        <h2 className="mt-3 text-sm font-semibold text-[#17221E]">
-          No campaign briefs found
-        </h2>
-        <p className="mt-1 text-xs text-[#68736E]">
-          Run the database seed or create a brief in the next phase to begin
-          planning.
-        </p>
-      </div>
-    );
+  function upsertBriefState(rawBrief: unknown) {
+    const serialized = serializeApiBrief(rawBrief);
+    setBriefs((prev) => {
+      const exists = prev.some((b) => b.id === serialized.id);
+      if (exists) {
+        return prev.map((b) => (b.id === serialized.id ? serialized : b));
+      }
+      return [serialized, ...prev];
+    });
+    setIsCreatingNew(false);
+    setSelectedBriefId(serialized.id);
+    router.replace(`/planner?briefId=${serialized.id}`, { scroll: false });
   }
 
-  const selectedRecommendations = activeBrief.recommendations.filter(
-    (r) => r.isSelected,
-  );
-  const selectedBudget = selectedRecommendations.reduce(
-    (sum, r) => sum + r.editedBudget,
-    0,
-  );
-  const selectedRegistrations = selectedRecommendations.reduce(
-    (sum, r) => sum + r.estimatedRegistrations,
-    0,
-  );
+  function handleSelectBrief(id: string) {
+    setIsCreatingNew(false);
+    setSelectedBriefId(id);
+    router.replace(`/planner?briefId=${id}`, { scroll: false });
+  }
+
+  function handleStartNewBrief() {
+    setIsCreatingNew(true);
+    setActiveStage("brief");
+    router.replace("/planner", { scroll: false });
+  }
+
+  const completedStages: PlannerStage[] = [];
+  if (activeBrief) {
+    completedStages.push("brief");
+    if (
+      activeBrief.plan?.status === "APPROVED" ||
+      activeBrief.workflowState === "PLAN_APPROVED" ||
+      activeBrief.workflowState === "DRAFTS_IN_REVIEW" ||
+      activeBrief.workflowState === "READY_TO_LAUNCH" ||
+      activeBrief.workflowState === "LAUNCHED"
+    ) {
+      completedStages.push("plan");
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -83,165 +184,94 @@ export function PlannerWorkspace({
             Campaign Planner
           </h1>
           <p className="mt-0.5 text-xs text-[#68736E]">
-            {activeBrief.institution} ·{" "}
-            {WORKFLOW_STATE_LABELS[activeBrief.workflowState]}
+            {activeBrief
+              ? `${activeBrief.institution} · ${WORKFLOW_STATE_LABELS[activeBrief.workflowState]}`
+              : "Connected University · New Event Brief"}
           </p>
         </div>
 
-        <div className="flex min-w-0 items-center gap-2 sm:max-w-sm">
-          <label
-            htmlFor="brief-selector"
-            className="shrink-0 text-xs font-medium text-[#68736E]"
+        <div className="flex flex-wrap items-center gap-2">
+          {briefs.length > 0 ? (
+            <div className="flex min-w-0 items-center gap-2 sm:max-w-sm">
+              <label
+                htmlFor="brief-selector"
+                className="shrink-0 text-xs font-medium text-[#68736E]"
+              >
+                Brief:
+              </label>
+              <select
+                id="brief-selector"
+                value={isCreatingNew ? "" : (activeBrief?.id ?? "")}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleSelectBrief(e.target.value);
+                  }
+                }}
+                className="min-w-0 w-full truncate rounded-md border border-[#E0E5E2] bg-white px-3 py-1.5 text-xs font-medium text-[#17221E] focus:border-[#176B50] focus:outline-none"
+              >
+                {isCreatingNew ? (
+                  <option value="">-- New Event Brief --</option>
+                ) : null}
+                {briefs.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title} ({b.program})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={handleStartNewBrief}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#E0E5E2] bg-white px-3 py-1.5 text-xs font-medium text-[#17221E] hover:bg-[#F7F8FA]"
           >
-            Brief:
-          </label>
-          <select
-            id="brief-selector"
-            value={activeBrief.id}
-            onChange={(e) => setSelectedBriefId(e.target.value)}
-            className="min-w-0 w-full truncate rounded-md border border-[#E0E5E2] bg-white px-3 py-1.5 text-xs font-medium text-[#17221E] focus:border-[#176B50] focus:outline-none"
-          >
-            {briefs.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.title} ({b.program})
-              </option>
-            ))}
-          </select>
+            <Plus className="h-3.5 w-3.5 text-[#176B50]" />
+            <span>New Brief</span>
+          </button>
         </div>
       </div>
 
       <WorkflowNav
         activeStage={activeStage}
         onSelectStage={setActiveStage}
-        completedStages={
-          activeBrief.workflowState === "RECOMMENDATIONS_READY"
-            ? ["brief"]
-            : []
-        }
+        completedStages={completedStages}
       />
 
       {activeStage === "brief" ? (
-        <section className="rounded-lg border border-[#E0E5E2] bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E5E2] pb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-[#17221E]">
-                {activeBrief.title}
-              </h2>
-              <p className="mt-0.5 text-xs text-[#68736E]">
-                {activeBrief.eventType} · {activeBrief.program}
-              </p>
-            </div>
-            <span className="inline-flex items-center gap-1.5 rounded border border-[#E0E5E2] bg-[#F7F8FA] px-2.5 py-1 font-mono text-[11px] text-[#17221E]">
-              <Calendar className="h-3.5 w-3.5 text-[#176B50]" />
-              {new Date(activeBrief.dateTime).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </span>
-          </div>
-
-          <dl className="mt-4 grid gap-4 sm:grid-cols-3">
-            <div className="rounded-md border border-[#E0E5E2] bg-[#F7F8FA] p-3">
-              <dt className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
-                Registration Goal
-              </dt>
-              <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#17221E]">
-                {activeBrief.registrationGoal}
-              </dd>
-            </div>
-            <div className="rounded-md border border-[#E0E5E2] bg-[#F7F8FA] p-3">
-              <dt className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
-                Paid Budget
-              </dt>
-              <dd className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#17221E]">
-                ${activeBrief.paidBudget.toLocaleString()}
-              </dd>
-            </div>
-            <div className="rounded-md border border-[#E0E5E2] bg-[#F7F8FA] p-3">
-              <dt className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
-                Target Audience
-              </dt>
-              <dd className="mt-1 text-xs leading-relaxed text-[#17221E]">
-                {activeBrief.audience}
-              </dd>
-            </div>
-          </dl>
-        </section>
+        <BriefForm
+          key={activeBrief?.id ?? "new-brief"}
+          briefId={activeBrief?.id ?? null}
+          initialValues={buildBriefFormValues(activeBrief ?? undefined)}
+          isPlanApproved={activeBrief?.plan?.status === "APPROVED"}
+          isLaunched={activeBrief?.workflowState === "LAUNCHED"}
+          onSaved={(savedBrief, goToPlan) => {
+            upsertBriefState(savedBrief);
+            if (goToPlan) {
+              setActiveStage("plan");
+            }
+          }}
+        />
       ) : null}
 
       {activeStage === "plan" ? (
-        <section className="space-y-4 rounded-lg border border-[#E0E5E2] bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E0E5E2] pb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-[#17221E]">
-                Channel Recommendations
-              </h2>
-              <p className="mt-0.5 text-xs text-[#68736E]">
-                Selected channels: {selectedRecommendations.length} · Est.
-                Registrations:{" "}
-                <span className="font-mono font-semibold text-[#17221E]">
-                  {selectedRegistrations}
-                </span>{" "}
-                / {activeBrief.registrationGoal} · Budget:{" "}
-                <span className="font-mono font-semibold text-[#17221E]">
-                  ${selectedBudget.toLocaleString()}
-                </span>
-              </p>
-            </div>
+        activeBrief ? (
+          <PlanComparison
+            key={activeBrief.id}
+            briefId={activeBrief.id}
+            paidBudget={activeBrief.paidBudget}
+            registrationGoal={activeBrief.registrationGoal}
+            recommendations={activeBrief.recommendations}
+            planStatus={activeBrief.plan?.status ?? null}
+            planApprovedAt={activeBrief.plan?.approvedAt ?? null}
+            isLaunched={activeBrief.workflowState === "LAUNCHED"}
+            onUpdated={(updatedBrief) => upsertBriefState(updatedBrief)}
+          />
+        ) : (
+          <div className="rounded-lg border border-[#E0E5E2] bg-white p-6 text-xs text-[#68736E]">
+            Save an event brief first before reviewing campaign recommendations.
           </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E0E5E2] bg-[#F7F8FA] text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
-                  <th className="px-3 py-2">Selected</th>
-                  <th className="px-3 py-2">Channel</th>
-                  <th className="px-3 py-2">Audience &amp; Rationale</th>
-                  <th className="px-3 py-2 text-right">Budget</th>
-                  <th className="px-3 py-2 text-right">CPR</th>
-                  <th className="px-3 py-2 text-right">Est. Reg.</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E0E5E2]">
-                {activeBrief.recommendations.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-[#F7F8FA]">
-                    <td className="px-3 py-2.5">
-                      {rec.isSelected ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-[#E6F2ED] px-2 py-0.5 text-[11px] font-medium text-[#176B50]">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Yes
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-[#68736E]">No</span>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5 font-mono font-semibold text-[#17221E]">
-                      {rec.channel}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <p className="font-medium text-[#17221E]">
-                        {rec.audience}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[#68736E]">
-                        {rec.reason}
-                      </p>
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#17221E]">
-                      ${rec.editedBudget.toLocaleString()}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono tabular-nums text-[#68736E]">
-                      ${rec.costPerRegistration}
-                    </td>
-                    <td className="px-3 py-2.5 text-right font-mono font-semibold tabular-nums text-[#17221E]">
-                      {rec.estimatedRegistrations}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
+        )
       ) : null}
 
       {activeStage === "assets" ||
@@ -255,10 +285,9 @@ export function PlannerWorkspace({
                 {activeStage} Stage Ready for Next Phase
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#68736E]">
-                The workflow navigation, database models, and server-side
-                authorization gates are in place. Interactive brief editing,
-                channel asset generation, compliance checks, and simulated
-                launch execution will be wired into this stage next.
+                Channel asset generation, server-enforced compliance checks, and
+                simulated campaign launch will be wired into this stage in the
+                upcoming steps.
               </p>
             </div>
           </div>

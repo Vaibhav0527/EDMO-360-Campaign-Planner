@@ -58,6 +58,7 @@ async function main() {
         program: "Online MBA",
         title: "Online MBA Spring Information Webinar",
         dateTime: new Date("2027-01-14T18:00:00.000Z"),
+        timezone: "America/New_York",
         audience:
           "Working professionals with 3-8 years of experience exploring flexible graduate business degrees",
         registrationGoal: 120,
@@ -118,7 +119,7 @@ async function main() {
               recommendedBudget: 0,
               editedBudget: 0,
               costPerRegistration: 0.0,
-              estimatedRegistrations: 18,
+              estimatedRegistrations: 0,
               isSelected: true,
             },
           ],

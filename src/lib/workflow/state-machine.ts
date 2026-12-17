@@ -21,6 +21,7 @@ export const VALID_WORKFLOW_TRANSITIONS: Record<WorkflowState, readonly Workflow
   ],
   PLAN_APPROVED: [
     WorkflowState.RECOMMENDATIONS_READY,
+    WorkflowState.PLAN_APPROVED,
     WorkflowState.DRAFTS_IN_REVIEW,
   ],
   DRAFTS_IN_REVIEW: [

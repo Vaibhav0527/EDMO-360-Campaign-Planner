@@ -95,8 +95,17 @@ BRIEF_DRAFT
   - [x] Enterprise light-mode workspace (`#F7F8FA`, `#FFFFFF`, `#142B26` sidebar, `#176B50` accent, Inter, Lucide)
   - [x] Pages: `/login`, `/` (Overview), `/planner` (`Brief → Plan → Assets → Review → Launch`), `/activity`, `/profile`, `/access-denied`
   - [x] Unit tests (`tests/phase1-foundation.test.ts`, `tests/phase2-auth.test.ts`) & Playwright E2E suite (`e2e/auth-rbac-ui.spec.ts`)
-- **Step 3 — Event Brief Form & Persistence (Pending)**
-- **Step 4 — Channel Recommendations Engine & Plan Approval Gate (Pending)**
+- **Step 3 — Event Brief Form & Persistence (Complete)**
+  - [x] Added `timezone` to `EventBrief` (`prisma/schema.prisma`, migration `20261217212011_add_brief_timezone`)
+  - [x] Client & server Zod validation (`createBriefSchema`, `updateBriefSchema`)
+  - [x] `POST /api/campaigns`, `GET /api/campaigns/[id]`, `PATCH /api/campaigns/[id]` with PostgreSQL persistence & URL `?briefId=` reload recovery
+  - [x] Interactive `BriefForm` with draft saving & material-change stale-approval warning
+- **Step 4 — Channel Recommendations Engine & Plan Approval Gate (Complete)**
+  - [x] Deterministic recommendation engine (`src/lib/services/recommendation-engine.ts`) generating 4–6 contextual options (`META`, `LINKEDIN`, `GOOGLE_SEARCH`, `RETARGETING`, `ORGANIC`, `EMAIL`)
+  - [x] `floor(budget / CPR)` calculation, zero-budget organic/email handling (`0` paid registrations), and explicit fictional CPR assumptions disclaimer
+  - [x] Compact comparison table + real-time summary panel (`Selected Budget`, `Remaining Budget`, `Estimated Registrations`, `Registration Goal`, `Goal Coverage`)
+  - [x] Server-side plan approval gate (`POST /api/campaigns/[id]/plan/approve`) enforcing ≥1 selected channel, `selectedBudget <= paidBudget`, and automatic revocation of stale approvals on brief/recommendation edits
+  - [x] Unit tests (`tests/phase3-brief-plan.test.ts`) & Playwright E2E tests (`e2e/brief-recommendations-plan.spec.ts`)
 - **Step 5 — Text Generation Provider Interface (`TemplateTextGenerator` & `LLMTextGenerator`) (Pending)**
 - **Step 6 — Draft Assets, Regeneration, Versioning & Server-Enforced Compliance Checks (Pending)**
 - **Step 7 — Launch Gate, Simulated Live Summary & Audit Trail Integration (Pending)**

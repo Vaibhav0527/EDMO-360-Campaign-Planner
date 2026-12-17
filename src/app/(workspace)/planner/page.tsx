@@ -16,6 +16,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   const briefs = await prisma.eventBrief.findMany({
     orderBy: { updatedAt: "desc" },
     include: {
+      plan: true,
       recommendations: {
         orderBy: { channel: "asc" },
       },
@@ -29,15 +30,26 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
     program: b.program,
     title: b.title,
     dateTime: b.dateTime.toISOString(),
+    timezone: b.timezone,
     audience: b.audience,
     registrationGoal: b.registrationGoal,
     paidBudget: b.paidBudget,
     workflowState: b.workflowState,
+    plan: b.plan
+      ? {
+          id: b.plan.id,
+          status: b.plan.status,
+          totalSelectedBudget: b.plan.totalSelectedBudget,
+          totalEstimatedRegistrations: b.plan.totalEstimatedRegistrations,
+          approvedAt: b.plan.approvedAt ? b.plan.approvedAt.toISOString() : null,
+        }
+      : null,
     recommendations: b.recommendations.map((r) => ({
       id: r.id,
       channel: r.channel,
       audience: r.audience,
       reason: r.reason,
+      recommendedBudget: r.recommendedBudget,
       editedBudget: r.editedBudget,
       costPerRegistration: r.costPerRegistration.toString(),
       estimatedRegistrations: r.estimatedRegistrations,
@@ -47,7 +59,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
 
   return (
     <PlannerWorkspace
-      briefs={serialized}
+      initialBriefs={serialized}
       initialBriefId={resolvedParams.briefId}
     />
   );

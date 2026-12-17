@@ -149,6 +149,7 @@ export default async function CampaignOverviewPage() {
                       <span className="inline-flex items-center gap-1.5">
                         <Calendar className="h-3.5 w-3.5" />
                         {new Date(brief.dateTime).toLocaleDateString("en-US", {
+                          timeZone: brief.timezone,
                           month: "short",
                           day: "numeric",
                           year: "numeric",

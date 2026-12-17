@@ -96,6 +96,7 @@ model EventBrief {
   program          String
   title            String
   dateTime         DateTime
+  timezone         String        @default("America/New_York")
   audience         String
   registrationGoal Int
   paidBudget       Int
