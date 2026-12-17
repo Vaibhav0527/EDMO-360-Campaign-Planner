@@ -20,6 +20,16 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
       recommendations: {
         orderBy: { channel: "asc" },
       },
+      assets: {
+        where: { currentVersionId: { not: null } },
+        orderBy: [{ assetType: "asc" }, { channel: "asc" }],
+        include: {
+          currentVersion: true,
+          versions: {
+            orderBy: { versionNumber: "desc" },
+          },
+        },
+      },
     },
   });
 
@@ -54,6 +64,29 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
       costPerRegistration: r.costPerRegistration.toString(),
       estimatedRegistrations: r.estimatedRegistrations,
       isSelected: r.isSelected,
+    })),
+    assets: b.assets.map((a) => ({
+      id: a.id,
+      assetType: a.assetType,
+      channel: a.channel,
+      title: a.title,
+      status: a.status,
+      currentVersion: a.currentVersion
+        ? {
+            id: a.currentVersion.id,
+            versionNumber: a.currentVersion.versionNumber,
+            content: a.currentVersion.content,
+            generatorProvider: a.currentVersion.generatorProvider,
+            createdAt: a.currentVersion.createdAt.toISOString(),
+          }
+        : null,
+      versions: a.versions.map((v) => ({
+        id: v.id,
+        versionNumber: v.versionNumber,
+        content: v.content,
+        generatorProvider: v.generatorProvider,
+        createdAt: v.createdAt.toISOString(),
+      })),
     })),
   }));
 

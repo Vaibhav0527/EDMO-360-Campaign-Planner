@@ -16,6 +16,10 @@ import {
   PlanComparison,
   type SerializedRecommendation,
 } from "@/components/planner/PlanComparison";
+import {
+  AssetStudio,
+  type SerializedCampaignAsset,
+} from "@/components/planner/AssetStudio";
 import { WORKFLOW_STATE_LABELS } from "@/lib/workflow/state-machine";
 
 export interface PlannerBriefSummary {
@@ -38,6 +42,7 @@ export interface PlannerBriefSummary {
     approvedAt: string | null;
   } | null;
   recommendations: SerializedRecommendation[];
+  assets: SerializedCampaignAsset[];
 }
 
 interface PlannerWorkspaceProps {
@@ -75,6 +80,27 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
       costPerRegistration: string | number | { toString(): string };
       estimatedRegistrations: number;
       isSelected: boolean;
+    }>;
+    assets?: Array<{
+      id: string;
+      assetType: SerializedCampaignAsset["assetType"];
+      channel: SerializedCampaignAsset["channel"];
+      title: string;
+      status: SerializedCampaignAsset["status"];
+      currentVersion: {
+        id: string;
+        versionNumber: number;
+        content: unknown;
+        generatorProvider: string;
+        createdAt: string | Date;
+      } | null;
+      versions: Array<{
+        id: string;
+        versionNumber: number;
+        content: unknown;
+        generatorProvider: string;
+        createdAt: string | Date;
+      }>;
     }>;
   };
 
@@ -114,6 +140,35 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
       costPerRegistration: String(r.costPerRegistration),
       estimatedRegistrations: r.estimatedRegistrations,
       isSelected: r.isSelected,
+    })),
+    assets: (b.assets ?? []).map((a) => ({
+      id: a.id,
+      assetType: a.assetType,
+      channel: a.channel,
+      title: a.title,
+      status: a.status,
+      currentVersion: a.currentVersion
+        ? {
+            id: a.currentVersion.id,
+            versionNumber: a.currentVersion.versionNumber,
+            content: a.currentVersion.content,
+            generatorProvider: a.currentVersion.generatorProvider,
+            createdAt:
+              typeof a.currentVersion.createdAt === "string"
+                ? a.currentVersion.createdAt
+                : a.currentVersion.createdAt.toISOString(),
+          }
+        : null,
+      versions: (a.versions ?? []).map((v) => ({
+        id: v.id,
+        versionNumber: v.versionNumber,
+        content: v.content,
+        generatorProvider: v.generatorProvider,
+        createdAt:
+          typeof v.createdAt === "string"
+            ? v.createdAt
+            : v.createdAt.toISOString(),
+      })),
     })),
   };
 }
@@ -173,6 +228,12 @@ export function PlannerWorkspace({
       activeBrief.workflowState === "LAUNCHED"
     ) {
       completedStages.push("plan");
+    }
+    if (
+      activeBrief.assets.length > 0 &&
+      activeBrief.assets.every((a) => a.status === "APPROVED")
+    ) {
+      completedStages.push("assets");
     }
   }
 
@@ -274,9 +335,24 @@ export function PlannerWorkspace({
         )
       ) : null}
 
-      {activeStage === "assets" ||
-      activeStage === "review" ||
-      activeStage === "launch" ? (
+      {activeStage === "assets" ? (
+        activeBrief ? (
+          <AssetStudio
+            key={activeBrief.id}
+            briefId={activeBrief.id}
+            planStatus={activeBrief.plan?.status ?? null}
+            assets={activeBrief.assets}
+            isLaunched={activeBrief.workflowState === "LAUNCHED"}
+            onUpdated={(updatedBrief) => upsertBriefState(updatedBrief)}
+          />
+        ) : (
+          <div className="rounded-lg border border-[#E0E5E2] bg-white p-6 text-xs text-[#68736E]">
+            Save an event brief and approve a plan before generating assets.
+          </div>
+        )
+      ) : null}
+
+      {activeStage === "review" || activeStage === "launch" ? (
         <section className="rounded-lg border border-[#E0E5E2] bg-white p-6">
           <div className="flex items-start gap-3">
             <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#176B50]" />
@@ -285,9 +361,8 @@ export function PlannerWorkspace({
                 {activeStage} Stage Ready for Next Phase
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#68736E]">
-                Channel asset generation, server-enforced compliance checks, and
-                simulated campaign launch will be wired into this stage in the
-                upcoming steps.
+                Server-enforced compliance checks and simulated campaign launch
+                will be wired into this stage in the upcoming steps.
               </p>
             </div>
           </div>

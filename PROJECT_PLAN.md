@@ -106,7 +106,12 @@ BRIEF_DRAFT
   - [x] Compact comparison table + real-time summary panel (`Selected Budget`, `Remaining Budget`, `Estimated Registrations`, `Registration Goal`, `Goal Coverage`)
   - [x] Server-side plan approval gate (`POST /api/campaigns/[id]/plan/approve`) enforcing ≥1 selected channel, `selectedBudget <= paidBudget`, and automatic revocation of stale approvals on brief/recommendation edits
   - [x] Unit tests (`tests/phase3-brief-plan.test.ts`) & Playwright E2E tests (`e2e/brief-recommendations-plan.spec.ts`)
-- **Step 5 — Text Generation Provider Interface (`TemplateTextGenerator` & `LLMTextGenerator`) (Pending)**
-- **Step 6 — Draft Assets, Regeneration, Versioning & Server-Enforced Compliance Checks (Pending)**
+- **Step 5 — Text Generation Provider Interface & Creative Editing Studio (Complete)**
+  - [x] Shared `GenerationProvider` interface (`src/lib/providers/text-generator/types.ts`) with `TemplateGenerationProvider` (offline, default) and `LLMGenerationProvider` (optional env-key)
+  - [x] Generates channel-specific ad copy for every approved channel, 1 shared landing page, and 1 shared registration form with explicit email consent
+  - [x] Server-side asset service & endpoints (`/api/campaigns/[id]/assets/generate`, `/assets/[assetId]`, `/regenerate`, `/approve`) with full `AssetVersion` history & approval invalidation on edit/regenerate
+  - [x] 3-pane Creative Studio (`AssetStudio.tsx`): asset navigation (left), structured editor + character counters + version history (center), realistic channel preview (right)
+  - [x] Unit tests (`tests/phase4-assets.test.ts`) & Playwright E2E tests (`e2e/asset-studio.spec.ts`)
+- **Step 6 — Server-Enforced Compliance Checks & Blocking Gates (Pending)**
 - **Step 7 — Launch Gate, Simulated Live Summary & Audit Trail Integration (Pending)**
 - **Step 8 — Stretch Plain-Language Chat Panel, Final Test Suite, README & Deployment (Pending)**

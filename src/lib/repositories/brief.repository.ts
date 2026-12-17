@@ -17,7 +17,7 @@ export async function listEventBriefs(): Promise<
       _count: {
         select: {
           recommendations: true,
-          assets: true,
+          assets: { where: { currentVersionId: { not: null } } },
         },
       },
     },
@@ -27,6 +27,7 @@ export async function listEventBriefs(): Promise<
 export async function findEventBriefById(
   id: string,
   tx: Prisma.TransactionClient = prisma,
+  includeRetired = false,
 ) {
   return tx.eventBrief.findUnique({
     where: { id },
@@ -40,6 +41,7 @@ export async function findEventBriefById(
         },
       },
       assets: {
+        where: includeRetired ? undefined : { currentVersionId: { not: null } },
         include: {
           currentVersion: true,
           versions: {

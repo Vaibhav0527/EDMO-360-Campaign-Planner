@@ -1,3 +1,4 @@
+import { claimBrief, retireAssets } from "./asset-lifecycle";
 import {
   ApprovalAction,
   ApprovalEntityType,
@@ -151,6 +152,8 @@ export async function updateEventBrief(
   }
 
   await prisma.$transaction(async (tx) => {
+    await claimBrief(tx, existing);
+    if (hasMaterialChange) await retireAssets(tx, existing, user.id);
     await tx.eventBrief.update({
       where: { id: briefId },
       data: {
@@ -250,6 +253,8 @@ export async function generateRecommendationsForBrief(
   });
 
   await prisma.$transaction(async (tx) => {
+    await claimBrief(tx, existing);
+    await retireAssets(tx, existing, user.id);
     await tx.campaignRecommendation.deleteMany({ where: { briefId } });
 
     await tx.campaignRecommendation.createMany({
@@ -376,6 +381,8 @@ export async function saveRecommendationEdits(
   }
 
   await prisma.$transaction(async (tx) => {
+    await claimBrief(tx, existing);
+    if (hasChanges) await retireAssets(tx, existing, user.id);
     for (const u of updates) {
       const prev = recById.get(u.id);
       if (
@@ -529,6 +536,8 @@ export async function approveCampaignPlan(
   }
 
   await prisma.$transaction(async (tx) => {
+    await claimBrief(tx, existing);
+    await retireAssets(tx, existing, user.id);
     for (const item of normalized) {
       if (
         item.rec.editedBudget === item.editedBudget &&
