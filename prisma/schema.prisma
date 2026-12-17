@@ -1,0 +1,260 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum UserRole {
+  MARKETING
+  ADMISSIONS
+}
+
+enum WorkflowState {
+  BRIEF_DRAFT
+  RECOMMENDATIONS_READY
+  PLAN_APPROVED
+  DRAFTS_IN_REVIEW
+  READY_TO_LAUNCH
+  LAUNCHED
+}
+
+enum CampaignChannel {
+  META
+  LINKEDIN
+  GOOGLE_SEARCH
+  RETARGETING
+  ORGANIC
+  EMAIL
+}
+
+enum PlanStatus {
+  DRAFT
+  APPROVED
+}
+
+enum AssetType {
+  AD_COPY
+  LANDING_PAGE
+  REGISTRATION_FORM
+}
+
+enum AssetStatus {
+  DRAFT
+  APPROVED
+  BLOCKED
+}
+
+enum GeneratorProviderType {
+  TEMPLATE
+  LLM
+}
+
+enum ApprovalEntityType {
+  PLAN
+  ASSET
+  LAUNCH
+}
+
+enum ApprovalAction {
+  APPROVE
+  REJECT
+  REVOKE
+}
+
+enum LaunchStatus {
+  SIMULATED_LIVE
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  role      UserRole
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  briefsCreated   EventBrief[]     @relation("BriefCreator")
+  plansApproved   CampaignPlan[]   @relation("PlanApprover")
+  assetVersions   AssetVersion[]   @relation("AssetVersionAuthor")
+  approvalRecords ApprovalRecord[] @relation("ApprovalActor")
+  launchRecords   LaunchRecord[]   @relation("LaunchActor")
+  auditLogs       AuditLog[]       @relation("AuditActor")
+
+  @@index([role])
+}
+
+model EventBrief {
+  id               String        @id @default(cuid())
+  institution      String        @default("Connected University")
+  eventType        String
+  program          String
+  title            String
+  dateTime         DateTime
+  audience         String
+  registrationGoal Int
+  paidBudget       Int
+  workflowState    WorkflowState @default(BRIEF_DRAFT)
+  createdById      String
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  createdBy       User                     @relation("BriefCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  recommendations CampaignRecommendation[]
+  plan            CampaignPlan?
+  assets          CampaignAsset[]
+  launchRecord    LaunchRecord?
+  auditLogs       AuditLog[]
+
+  @@index([workflowState])
+  @@index([createdById])
+}
+
+model CampaignRecommendation {
+  id                     String          @id @default(cuid())
+  briefId                String
+  channel                CampaignChannel
+  audience               String
+  reason                 String
+  recommendedBudget      Int
+  editedBudget           Int
+  costPerRegistration    Decimal         @db.Decimal(10, 2)
+  estimatedRegistrations Int
+  isSelected             Boolean         @default(false)
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  brief          EventBrief              @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  planSelections CampaignPlanSelection[]
+
+  @@unique([briefId, channel])
+  @@index([briefId])
+}
+
+model CampaignPlan {
+  id                         String     @id @default(cuid())
+  briefId                    String     @unique
+  status                     PlanStatus @default(DRAFT)
+  totalSelectedBudget        Int        @default(0)
+  totalEstimatedRegistrations Int       @default(0)
+  approvedById               String?
+  approvedAt                 DateTime?
+  createdAt                  DateTime   @default(now())
+  updatedAt                  DateTime   @updatedAt
+
+  brief        EventBrief              @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  approvedBy   User?                   @relation("PlanApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  selections   CampaignPlanSelection[]
+  launchRecord LaunchRecord?
+
+  @@index([status])
+}
+
+model CampaignPlanSelection {
+  id                     String          @id @default(cuid())
+  planId                 String
+  recommendationId       String
+  channel                CampaignChannel
+  allocatedBudget        Int
+  estimatedRegistrations Int
+  createdAt              DateTime        @default(now())
+
+  plan           CampaignPlan           @relation(fields: [planId], references: [id], onDelete: Cascade)
+  recommendation CampaignRecommendation @relation(fields: [recommendationId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, recommendationId])
+  @@index([planId])
+}
+
+model CampaignAsset {
+  id               String           @id @default(cuid())
+  briefId          String
+  assetType        AssetType
+  channel          CampaignChannel?
+  title            String
+  status           AssetStatus      @default(DRAFT)
+  currentVersionId String?          @unique
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  brief          EventBrief     @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  versions       AssetVersion[] @relation("AssetVersions")
+  currentVersion AssetVersion?  @relation("CurrentAssetVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+
+  @@unique([briefId, assetType, channel])
+  @@index([briefId, status])
+}
+
+model AssetVersion {
+  id                String                @id @default(cuid())
+  assetId           String
+  versionNumber     Int
+  content           Json
+  generatorProvider GeneratorProviderType @default(TEMPLATE)
+  compliancePassed  Boolean               @default(false)
+  complianceErrors  Json                  @default("[]")
+  createdById       String
+  createdAt         DateTime              @default(now())
+
+  asset          CampaignAsset  @relation("AssetVersions", fields: [assetId], references: [id], onDelete: Cascade)
+  currentFor     CampaignAsset? @relation("CurrentAssetVersion")
+  createdBy      User           @relation("AssetVersionAuthor", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([assetId, versionNumber])
+  @@index([assetId])
+}
+
+model ApprovalRecord {
+  id           String             @id @default(cuid())
+  entityType   ApprovalEntityType
+  entityId     String
+  action       ApprovalAction
+  reason       String?
+  approvedById String
+  createdAt    DateTime           @default(now())
+
+  approvedBy User @relation("ApprovalActor", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@index([entityType, entityId])
+  @@index([approvedById])
+}
+
+model LaunchRecord {
+  id           String       @id @default(cuid())
+  briefId      String       @unique
+  planId       String       @unique
+  launchedById String
+  status       LaunchStatus @default(SIMULATED_LIVE)
+  summary      Json
+  launchedAt   DateTime     @default(now())
+
+  brief      EventBrief   @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  plan       CampaignPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  launchedBy User         @relation("LaunchActor", fields: [launchedById], references: [id], onDelete: Restrict)
+
+  @@index([launchedById])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  briefId    String?
+  userId     String
+  userEmail  String
+  userRole   UserRole
+  action     String
+  entityType String
+  entityId   String
+  details    Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  brief EventBrief? @relation(fields: [briefId], references: [id], onDelete: SetNull)
+  user  User        @relation("AuditActor", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([briefId, createdAt])
+  @@index([userId, createdAt])
+  @@index([action])
+}
