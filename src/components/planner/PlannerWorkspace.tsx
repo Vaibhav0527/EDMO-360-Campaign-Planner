@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Clock, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { WorkflowState } from "@prisma/client";
 import {
   WorkflowNav,
@@ -20,6 +20,11 @@ import {
   AssetStudio,
   type SerializedCampaignAsset,
 } from "@/components/planner/AssetStudio";
+import { ReviewScreen } from "@/components/planner/ReviewScreen";
+import {
+  LaunchScreen,
+  type SerializedLaunchRecord,
+} from "@/components/planner/LaunchScreen";
 import { WORKFLOW_STATE_LABELS } from "@/lib/workflow/state-machine";
 
 export interface PlannerBriefSummary {
@@ -43,6 +48,7 @@ export interface PlannerBriefSummary {
   } | null;
   recommendations: SerializedRecommendation[];
   assets: SerializedCampaignAsset[];
+  launchRecord: SerializedLaunchRecord | null;
 }
 
 interface PlannerWorkspaceProps {
@@ -102,6 +108,12 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
         createdAt: string | Date;
       }>;
     }>;
+    launchRecord?: {
+      id: string;
+      status: string;
+      launchedAt: string | Date;
+      summary: SerializedLaunchRecord["summary"];
+    } | null;
   };
 
   return {
@@ -170,6 +182,17 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
             : v.createdAt.toISOString(),
       })),
     })),
+    launchRecord: b.launchRecord
+      ? {
+          id: b.launchRecord.id,
+          status: b.launchRecord.status,
+          launchedAt:
+            typeof b.launchRecord.launchedAt === "string"
+              ? b.launchRecord.launchedAt
+              : b.launchRecord.launchedAt.toISOString(),
+          summary: b.launchRecord.summary,
+        }
+      : null,
   };
 }
 
@@ -186,6 +209,7 @@ export function PlannerWorkspace({
     initialBriefId ?? initialBriefs[0]?.id ?? "",
   );
   const [activeStage, setActiveStage] = useState<PlannerStage>("brief");
+  const [focusedAssetId, setFocusedAssetId] = useState<string | null>(null);
 
   const activeBrief = isCreatingNew
     ? null
@@ -234,6 +258,15 @@ export function PlannerWorkspace({
       activeBrief.assets.every((a) => a.status === "APPROVED")
     ) {
       completedStages.push("assets");
+      if (
+        activeBrief.workflowState === "READY_TO_LAUNCH" ||
+        activeBrief.workflowState === "LAUNCHED"
+      ) {
+        completedStages.push("review");
+      }
+    }
+    if (activeBrief.workflowState === "LAUNCHED") {
+      completedStages.push("launch");
     }
   }
 
@@ -338,10 +371,11 @@ export function PlannerWorkspace({
       {activeStage === "assets" ? (
         activeBrief ? (
           <AssetStudio
-            key={activeBrief.id}
+            key={`${activeBrief.id}-${focusedAssetId ?? "first"}`}
             briefId={activeBrief.id}
             planStatus={activeBrief.plan?.status ?? null}
             assets={activeBrief.assets}
+            initialAssetId={focusedAssetId}
             isLaunched={activeBrief.workflowState === "LAUNCHED"}
             onUpdated={(updatedBrief) => upsertBriefState(updatedBrief)}
           />
@@ -352,21 +386,49 @@ export function PlannerWorkspace({
         )
       ) : null}
 
-      {activeStage === "review" || activeStage === "launch" ? (
-        <section className="rounded-lg border border-[#E0E5E2] bg-white p-6">
-          <div className="flex items-start gap-3">
-            <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#176B50]" />
-            <div>
-              <h2 className="text-sm font-semibold text-[#17221E] capitalize">
-                {activeStage} Stage Ready for Next Phase
-              </h2>
-              <p className="mt-1 text-xs leading-relaxed text-[#68736E]">
-                Server-enforced compliance checks and simulated campaign launch
-                will be wired into this stage in the upcoming steps.
-              </p>
-            </div>
+      {activeStage === "review" ? (
+        activeBrief ? (
+          <ReviewScreen
+            briefId={activeBrief.id}
+            planStatus={activeBrief.plan?.status ?? null}
+            approvedChannels={activeBrief.recommendations
+              .filter((r) => r.isSelected)
+              .map((r) => r.channel)}
+            assets={activeBrief.assets}
+            isLaunched={activeBrief.workflowState === "LAUNCHED"}
+            onEditAssetInStudio={(assetId) => {
+              setFocusedAssetId(assetId);
+              setActiveStage("assets");
+            }}
+            onUpdated={(updatedBrief) => upsertBriefState(updatedBrief)}
+            onProceedToLaunch={() => setActiveStage("launch")}
+          />
+        ) : (
+          <div className="rounded-lg border border-[#E0E5E2] bg-white p-6 text-xs text-[#68736E]">
+            Save an event brief first before reviewing compliance.
           </div>
-        </section>
+        )
+      ) : null}
+
+      {activeStage === "launch" ? (
+        activeBrief ? (
+          <LaunchScreen
+            briefId={activeBrief.id}
+            title={activeBrief.title}
+            program={activeBrief.program}
+            registrationGoal={activeBrief.registrationGoal}
+            workflowState={activeBrief.workflowState}
+            plan={activeBrief.plan}
+            recommendations={activeBrief.recommendations}
+            assets={activeBrief.assets}
+            launchRecord={activeBrief.launchRecord}
+            onUpdated={(updatedBrief) => upsertBriefState(updatedBrief)}
+          />
+        ) : (
+          <div className="rounded-lg border border-[#E0E5E2] bg-white p-6 text-xs text-[#68736E]">
+            Save an event brief first before launching.
+          </div>
+        )
       ) : null}
     </div>
   );

@@ -17,6 +17,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
     orderBy: { updatedAt: "desc" },
     include: {
       plan: true,
+      launchRecord: true,
       recommendations: {
         orderBy: { channel: "asc" },
       },
@@ -88,6 +89,14 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
         createdAt: v.createdAt.toISOString(),
       })),
     })),
+    launchRecord: b.launchRecord
+      ? {
+          id: b.launchRecord.id,
+          status: b.launchRecord.status,
+          launchedAt: b.launchRecord.launchedAt.toISOString(),
+          summary: b.launchRecord.summary as Record<string, unknown>,
+        }
+      : null,
   }));
 
   return (

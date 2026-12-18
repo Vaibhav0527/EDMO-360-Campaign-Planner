@@ -112,6 +112,15 @@ BRIEF_DRAFT
   - [x] Server-side asset service & endpoints (`/api/campaigns/[id]/assets/generate`, `/assets/[assetId]`, `/regenerate`, `/approve`) with full `AssetVersion` history & approval invalidation on edit/regenerate
   - [x] 3-pane Creative Studio (`AssetStudio.tsx`): asset navigation (left), structured editor + character counters + version history (center), realistic channel preview (right)
   - [x] Unit tests (`tests/phase4-assets.test.ts`) & Playwright E2E tests (`e2e/asset-studio.spec.ts`)
-- **Step 6 — Server-Enforced Compliance Checks & Blocking Gates (Pending)**
-- **Step 7 — Launch Gate, Simulated Live Summary & Audit Trail Integration (Pending)**
+- **Step 6 — Server-Enforced Compliance Checks & Blocking Gates (Complete)**
+  - [x] Centralized deterministic compliance validator (`src/lib/services/compliance.service.ts`) returning structured violations (`ruleId`, `assetId`, `field`, `severity`, `explanation`, `suggestedCorrection`)
+  - [x] Enforced Google Search limits (headline ≤ 30, description ≤ 90), channel copy limits, prohibited admission/employment/salary guarantees, and explicit email-consent field checks
+  - [x] Server-side blocking gates in `approveAsset` (`422 ComplianceBlockedError`), `launchCampaign` (`src/lib/services/launch.service.ts`), and `POST /api/campaigns/[id]/launch`
+  - [x] Compliance Review screen (`src/components/planner/ReviewScreen.tsx`) with readiness checklist, field-level violations, and deterministic rule limitations notice
+  - [x] Unit tests (`tests/phase5-compliance.test.ts`) & Playwright E2E tests (`e2e/compliance-review.spec.ts`)
+- **Step 7 — Launch Gate, Simulated Live Summary & Audit Trail Integration (Complete)**
+  - [x] Launch Readiness & Simulated Launch screen (`src/components/planner/LaunchScreen.tsx`) with explicit confirmation dialog (`role="dialog"`) and post-launch `SIMULATED_LIVE` summary (timestamps, channels, asset versions)
+  - [x] Idempotent, transactional server-side launch (`src/lib/services/launch.service.ts`, `POST /api/campaigns/[id]/launch`) revalidating user auth, plan approval, required assets, current versions, and compliance
+  - [x] Append-only `AuditLog` trail across all edits, approvals, regenerations, and launches + enterprise Activity Log (`src/components/activity/ActivityTable.tsx`) with search, action, and role filters
+  - [x] Unit tests (`tests/phase6-launch-audit.test.ts`) & Playwright E2E tests (`e2e/launch-audit.spec.ts`)
 - **Step 8 — Stretch Plain-Language Chat Panel, Final Test Suite, README & Deployment (Pending)**

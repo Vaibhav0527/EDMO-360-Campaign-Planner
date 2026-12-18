@@ -21,20 +21,29 @@ interface ActivityTableProps {
 export function ActivityTable({ logs }: ActivityTableProps) {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
+  const [actionFilter, setActionFilter] = useState<string>("ALL");
+
+  const availableActions = useMemo(() => {
+    const set = new Set(logs.map((l) => l.action));
+    return Array.from(set).sort();
+  }, [logs]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return logs.filter((log) => {
       const matchesRole = roleFilter === "ALL" || log.userRole === roleFilter;
+      const matchesAction =
+        actionFilter === "ALL" || log.action === actionFilter;
       const matchesQuery =
         !q ||
         log.action.toLowerCase().includes(q) ||
         log.userEmail.toLowerCase().includes(q) ||
         log.entityType.toLowerCase().includes(q) ||
+        log.entityId.toLowerCase().includes(q) ||
         log.details.toLowerCase().includes(q);
-      return matchesRole && matchesQuery;
+      return matchesRole && matchesAction && matchesQuery;
     });
-  }, [logs, query, roleFilter]);
+  }, [logs, query, roleFilter, actionFilter]);
 
   return (
     <div className="space-y-4">
@@ -51,23 +60,47 @@ export function ActivityTable({ logs }: ActivityTableProps) {
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="role-filter"
-            className="text-xs font-medium text-[#68736E]"
-          >
-            Role:
-          </label>
-          <select
-            id="role-filter"
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="rounded-md border border-[#E0E5E2] bg-white px-2.5 py-1.5 text-xs text-[#17221E] focus:border-[#176B50] focus:outline-none"
-          >
-            <option value="ALL">All roles</option>
-            <option value="MARKETING">MARKETING</option>
-            <option value="ADMISSIONS">ADMISSIONS</option>
-          </select>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="action-filter"
+              className="text-xs font-medium text-[#68736E]"
+            >
+              Action:
+            </label>
+            <select
+              id="action-filter"
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+              className="rounded-md border border-[#E0E5E2] bg-white px-2.5 py-1.5 font-mono text-xs text-[#17221E] focus:border-[#176B50] focus:outline-none"
+            >
+              <option value="ALL">All actions</option>
+              {availableActions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label
+              htmlFor="role-filter"
+              className="text-xs font-medium text-[#68736E]"
+            >
+              Role:
+            </label>
+            <select
+              id="role-filter"
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="rounded-md border border-[#E0E5E2] bg-white px-2.5 py-1.5 text-xs text-[#17221E] focus:border-[#176B50] focus:outline-none"
+            >
+              <option value="ALL">All roles</option>
+              <option value="MARKETING">MARKETING</option>
+              <option value="ADMISSIONS">ADMISSIONS</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -79,8 +112,7 @@ export function ActivityTable({ logs }: ActivityTableProps) {
               No matching audit events
             </p>
             <p className="mt-1 text-xs text-[#68736E]">
-              Try clearing your search filter or performing an action in the
-              workspace.
+              Try clearing your search or action filter.
             </p>
           </div>
         ) : (
@@ -105,6 +137,7 @@ export function ActivityTable({ logs }: ActivityTableProps) {
                         day: "numeric",
                         hour: "2-digit",
                         minute: "2-digit",
+                        second: "2-digit",
                       })}
                     </td>
                     <td className="px-4 py-2.5 font-mono text-[11px] text-[#17221E]">

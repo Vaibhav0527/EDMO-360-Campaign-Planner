@@ -12,7 +12,13 @@ import {
 } from "@prisma/client";
 import type { AuthenticatedUser } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db/prisma";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import {
+  ConflictError,
+  ComplianceBlockedError,
+  NotFoundError,
+  ValidationError,
+} from "@/lib/errors";
+import { evaluateAssetCompliance } from "@/lib/services/compliance.service";
 import {
   getGenerationProvider,
   type BriefContext,
@@ -157,12 +163,20 @@ export async function generateAssetsForApprovedPlan(
     if (existingAsset) {
       const nextVersion = (existingAsset.versions[0]?.versionNumber ?? 0) + 1;
       const versionId = randomUUID();
+      const compliance = evaluateAssetCompliance({
+        assetId: existingAsset.id,
+        assetType: desired.assetType,
+        channel: desired.channel,
+        content: desired.content,
+      });
       newVersions.push({
         id: versionId,
         assetId: existingAsset.id,
         versionNumber: nextVersion,
         content: desired.content,
         generatorProvider: provider.providerType,
+        compliancePassed: compliance.passed,
+        complianceErrors: compliance.violations as unknown as Prisma.InputJsonValue,
         createdById: user.id,
       });
       assetCurrentVersionUpdates.push({
@@ -172,13 +186,19 @@ export async function generateAssetsForApprovedPlan(
     } else {
       const assetId = randomUUID();
       const versionId = randomUUID();
+      const compliance = evaluateAssetCompliance({
+        assetId,
+        assetType: desired.assetType,
+        channel: desired.channel,
+        content: desired.content,
+      });
       newAssets.push({
         id: assetId,
         briefId,
         assetType: desired.assetType,
         channel: desired.channel,
         title: desired.title,
-        status: AssetStatus.DRAFT,
+        status: compliance.passed ? AssetStatus.DRAFT : AssetStatus.BLOCKED,
       });
       newVersions.push({
         id: versionId,
@@ -186,6 +206,8 @@ export async function generateAssetsForApprovedPlan(
         versionNumber: 1,
         content: desired.content,
         generatorProvider: provider.providerType,
+        compliancePassed: compliance.passed,
+        complianceErrors: compliance.violations as unknown as Prisma.InputJsonValue,
         createdById: user.id,
       });
       assetCurrentVersionUpdates.push({ assetId, versionId });
@@ -249,8 +271,17 @@ export async function updateAssetContent(
   }
 
   const validatedContent = validateAssetContent(asset.assetType, rawContent);
+  const compliance = evaluateAssetCompliance({
+    assetId: asset.id,
+    assetType: asset.assetType,
+    channel: asset.channel,
+    content: validatedContent,
+  });
   const nextVersion = (asset.versions[0]?.versionNumber ?? 0) + 1;
   const wasApproved = asset.status === AssetStatus.APPROVED;
+  const nextAssetStatus = compliance.passed
+    ? AssetStatus.DRAFT
+    : AssetStatus.BLOCKED;
 
   await prisma.$transaction(async (tx) => {
     await claimBrief(tx, brief);
@@ -261,6 +292,8 @@ export async function updateAssetContent(
         content: validatedContent as unknown as Prisma.InputJsonValue,
         generatorProvider:
           asset.currentVersion?.generatorProvider ?? "TEMPLATE",
+        compliancePassed: compliance.passed,
+        complianceErrors: compliance.violations as unknown as Prisma.InputJsonValue,
         createdById: user.id,
       },
     });
@@ -268,7 +301,7 @@ export async function updateAssetContent(
     await tx.campaignAsset.update({
       where: { id: asset.id },
       data: {
-        status: AssetStatus.DRAFT,
+        status: nextAssetStatus,
         currentVersionId: version.id,
       },
     });
@@ -345,8 +378,17 @@ export async function regenerateAsset(
     generatedContent = await provider.generateRegistrationForm(context);
   }
 
+  const compliance = evaluateAssetCompliance({
+    assetId: asset.id,
+    assetType: asset.assetType,
+    channel: asset.channel,
+    content: generatedContent,
+  });
   const nextVersion = (asset.versions[0]?.versionNumber ?? 0) + 1;
   const wasApproved = asset.status === AssetStatus.APPROVED;
+  const nextAssetStatus = compliance.passed
+    ? AssetStatus.DRAFT
+    : AssetStatus.BLOCKED;
 
   await prisma.$transaction(async (tx) => {
     await claimBrief(tx, brief);
@@ -356,6 +398,8 @@ export async function regenerateAsset(
         versionNumber: nextVersion,
         content: generatedContent as Prisma.InputJsonValue,
         generatorProvider: provider.providerType,
+        compliancePassed: compliance.passed,
+        complianceErrors: compliance.violations as unknown as Prisma.InputJsonValue,
         createdById: user.id,
       },
     });
@@ -363,7 +407,7 @@ export async function regenerateAsset(
     await tx.campaignAsset.update({
       where: { id: asset.id },
       data: {
-        status: AssetStatus.DRAFT,
+        status: nextAssetStatus,
         currentVersionId: version.id,
       },
     });
@@ -424,11 +468,69 @@ export async function approveAsset(
   }
 
   requireCurrentAssets(brief);
+  if (!brief.plan || brief.plan.status !== PlanStatus.APPROVED) {
+    throw new ValidationError(
+      "Campaign plan must be approved before approving assets",
+    );
+  }
   const asset = brief.assets.find((a) => a.id === assetId);
   if (!asset || !asset.currentVersion) {
     throw new NotFoundError("Campaign asset or current version not found", {
       assetId,
     });
+  }
+
+  const compliance = evaluateAssetCompliance({
+    assetId: asset.id,
+    assetType: asset.assetType,
+    channel: asset.channel,
+    content: asset.currentVersion.content,
+  });
+
+  if (!compliance.passed) {
+    await prisma.$transaction(async (tx) => {
+      await claimBrief(tx, brief);
+      await tx.assetVersion.update({
+        where: { id: asset.currentVersion!.id },
+        data: {
+          compliancePassed: false,
+          complianceErrors:
+            compliance.violations as unknown as Prisma.InputJsonValue,
+        },
+      });
+      await tx.campaignAsset.update({
+        where: { id: asset.id },
+        data: { status: AssetStatus.BLOCKED },
+      });
+      await tx.approvalRecord.create({
+        data: {
+          entityType: ApprovalEntityType.ASSET,
+          entityId: asset.id,
+          action: ApprovalAction.REJECT,
+          reason: `${compliance.violations.length} compliance violation(s)`,
+          approvedById: user.id,
+        },
+      });
+      await recordAuditLog(
+        {
+          briefId,
+          userId: user.id,
+          userEmail: user.email,
+          userRole: user.role,
+          action: "ASSET_APPROVAL_BLOCKED",
+          entityType: "CampaignAsset",
+          entityId: asset.id,
+          details: {
+            title: asset.title,
+            violations:
+              compliance.violations as unknown as Prisma.InputJsonValue,
+          },
+        },
+        tx,
+      );
+    }, TX_OPTIONS);
+
+    throw new ComplianceBlockedError(compliance.violations);
   }
 
   const otherAssetsApproved = brief.assets
@@ -440,6 +542,13 @@ export async function approveAsset(
 
   await prisma.$transaction(async (tx) => {
     await claimBrief(tx, brief);
+    await tx.assetVersion.update({
+      where: { id: asset.currentVersion!.id },
+      data: {
+        compliancePassed: true,
+        complianceErrors: [],
+      },
+    });
     await tx.campaignAsset.update({
       where: { id: asset.id },
       data: { status: AssetStatus.APPROVED },

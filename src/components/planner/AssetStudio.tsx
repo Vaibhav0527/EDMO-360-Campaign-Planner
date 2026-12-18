@@ -44,6 +44,7 @@ interface AssetStudioProps {
   briefId: string;
   planStatus: "DRAFT" | "APPROVED" | null;
   assets: SerializedCampaignAsset[];
+  initialAssetId?: string | null;
   isLaunched: boolean;
   onUpdated: (updatedBrief: unknown) => void;
 }
@@ -252,11 +253,12 @@ export function AssetStudio({
   briefId,
   planStatus,
   assets,
+  initialAssetId,
   isLaunched,
   onUpdated,
 }: AssetStudioProps) {
   const [selectedAssetId, setSelectedAssetId] = useState<string>(
-    assets[0]?.id ?? "",
+    initialAssetId ?? assets[0]?.id ?? "",
   );
 
   const activeAsset =
@@ -278,6 +280,14 @@ export function AssetStudio({
     "generate_all" | "save" | "regenerate" | "approve" | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  const [violations, setViolations] = useState<
+    Array<{
+      ruleId: string;
+      field: string;
+      explanation: string;
+      suggestedCorrection: string;
+    }>
+  >([]);
   const [notice, setNotice] = useState<string | null>(null);
 
   function syncDraftsFromBrief(rawBrief: unknown) {
@@ -397,6 +407,7 @@ export function AssetStudio({
       return;
     }
     setError(null);
+    setViolations([]);
     setNotice(null);
     setBusy("approve");
     try {
@@ -407,6 +418,9 @@ export function AssetStudio({
       const data = await res.json();
       if (!res.ok) {
         setError(data?.error?.message ?? "Failed to approve asset.");
+        if (Array.isArray(data?.error?.details?.violations)) {
+          setViolations(data.error.details.violations);
+        }
         return;
       }
       syncDraftsFromBrief(data.brief);
@@ -606,10 +620,24 @@ export function AssetStudio({
           {error ? (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-md border border-[#F3D0D0] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]"
+              className="space-y-2 rounded-md border border-[#F3D0D0] bg-[#FEF2F2] px-3 py-2.5 text-xs text-[#991B1B]"
             >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span className="font-medium">{error}</span>
+              </div>
+              {violations.length > 0 ? (
+                <ul className="space-y-1.5 pl-6">
+                  {violations.map((v, i) => (
+                    <li key={`${v.ruleId}-${i}`} className="text-[11px]">
+                      <span className="font-mono font-semibold">
+                        [{v.ruleId}] {v.field}:
+                      </span>{" "}
+                      {v.explanation} ({v.suggestedCorrection})
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
           ) : null}
 

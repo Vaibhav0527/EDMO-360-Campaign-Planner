@@ -65,7 +65,7 @@ export class WorkflowTransitionError extends AppError {
 }
 
 export class ComplianceBlockedError extends AppError {
-  constructor(violations: string[]) {
+  constructor(violations: unknown[]) {
     super(
       "Asset approval blocked by compliance checks",
       422,
