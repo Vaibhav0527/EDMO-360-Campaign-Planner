@@ -20,7 +20,7 @@ import {
 } from "@/lib/errors";
 import { evaluateAssetCompliance } from "@/lib/services/compliance.service";
 import {
-  getGenerationProvider,
+  generateWithFallback,
   type BriefContext,
 } from "@/lib/providers/text-generator";
 import { recordAuditLog } from "@/lib/repositories/audit.repository";
@@ -105,18 +105,20 @@ export async function generateAssetsForApprovedPlan(
     );
   }
 
-  const provider = getGenerationProvider();
   const context = toBriefContext(brief);
-
-  const generatedAdCopies = await Promise.all(
-    approvedChannels.map(async (channel) => ({
-      channel,
-      content: await provider.generateAdCopy(context, channel),
-    })),
-  );
-  const landingPageContent = await provider.generateLandingPage(context);
-  const registrationFormContent =
-    await provider.generateRegistrationForm(context);
+  const { provider, result } = await generateWithFallback(async (generator) => {
+    const [generatedAdCopies, landingPageContent, registrationFormContent] =
+      await Promise.all([
+        Promise.all(approvedChannels.map(async (channel) => ({
+          channel,
+          content: await generator.generateAdCopy(context, channel),
+        }))),
+        generator.generateLandingPage(context),
+        generator.generateRegistrationForm(context),
+      ]);
+    return { generatedAdCopies, landingPageContent, registrationFormContent };
+  });
+  const { generatedAdCopies, landingPageContent, registrationFormContent } = result;
 
   const desiredAssets: Array<{
     assetType: AssetType;
@@ -366,17 +368,17 @@ export async function regenerateAsset(
     throw new NotFoundError("Campaign asset not found", { assetId });
   }
 
-  const provider = getGenerationProvider();
   const context = toBriefContext(brief);
-
-  let generatedContent: unknown;
-  if (asset.assetType === AssetType.AD_COPY && asset.channel) {
-    generatedContent = await provider.generateAdCopy(context, asset.channel);
-  } else if (asset.assetType === AssetType.LANDING_PAGE) {
-    generatedContent = await provider.generateLandingPage(context);
-  } else {
-    generatedContent = await provider.generateRegistrationForm(context);
-  }
+  const { provider, result: generatedContent } = await generateWithFallback<unknown>(
+    (generator) => {
+      if (asset.assetType === AssetType.AD_COPY && asset.channel) {
+        return generator.generateAdCopy(context, asset.channel);
+      }
+      return asset.assetType === AssetType.LANDING_PAGE
+        ? generator.generateLandingPage(context)
+        : generator.generateRegistrationForm(context);
+    },
+  );
 
   const compliance = evaluateAssetCompliance({
     assetId: asset.id,

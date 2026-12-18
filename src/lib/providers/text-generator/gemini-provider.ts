@@ -181,7 +181,7 @@ export class GeminiGenerationProvider implements GenerationProvider {
   ): Promise<GeneratedRegistrationFormContent> {
     const prompt = [
       `Generate an event registration form definition for ${brief.institution} (${brief.program}: "${brief.title}").`,
-      `Must include hasEmailConsentField: true, emailConsentText, submitLabel, title, and fields array including full_name, email, email_consent.`,
+      `Include hasEmailConsentField: true, explicit opt-in emailConsentText, submitLabel, title, and fields for full_name and email. Each field must have name, label, type (text or email), and boolean required. Consent is rendered separately.`,
       `Return JSON.`,
     ].join(" ");
 

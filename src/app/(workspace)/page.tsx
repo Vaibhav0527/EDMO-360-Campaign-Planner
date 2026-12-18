@@ -38,52 +38,52 @@ export default async function CampaignOverviewPage() {
         </Link>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border border-[#E0E5E2] bg-white p-4">
+      <div className="grid divide-y divide-[#E0E5E2] rounded-md border border-[#E0E5E2] bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
+        <div className="p-4">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
             Active Briefs
           </p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17221E]">
+          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17221E]">
             {briefs.length}
           </p>
-          <p className="mt-1 text-[11px] text-[#68736E]">
-            {launchedCount} launched campaigns
+          <p className="mt-0.5 text-[11px] text-[#68736E]">
+            {launchedCount} launched
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E0E5E2] bg-white p-4">
+        <div className="p-4">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
             Registration Goal
           </p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17221E]">
+          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17221E]">
             {totalGoal.toLocaleString()}
           </p>
-          <p className="mt-1 text-[11px] text-[#68736E]">
-            Combined target registrations
+          <p className="mt-0.5 text-[11px] text-[#68736E]">
+            Combined target
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E0E5E2] bg-white p-4">
+        <div className="p-4">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
             Paid Media Budget
           </p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17221E]">
+          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17221E]">
             ${totalBudget.toLocaleString()}
           </p>
-          <p className="mt-1 text-[11px] text-[#68736E]">
-            Across all active briefs
+          <p className="mt-0.5 text-[11px] text-[#68736E]">
+            Across all briefs
           </p>
         </div>
 
-        <div className="rounded-lg border border-[#E0E5E2] bg-white p-4">
+        <div className="p-4">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
             Audit Events
           </p>
-          <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17221E]">
+          <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17221E]">
             {auditCount}
           </p>
-          <p className="mt-1 text-[11px] text-[#68736E]">
-            Tracked approvals &amp; sign-ins
+          <p className="mt-0.5 text-[11px] text-[#68736E]">
+            Tracked actions
           </p>
         </div>
       </div>
