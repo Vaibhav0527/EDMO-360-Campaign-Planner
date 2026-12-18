@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import type { auditFilters } from "@/lib/repositories/audit.repository";
 import { ClipboardList, Search } from "lucide-react";
 
 export interface SerializedAuditLog {
@@ -16,45 +17,28 @@ export interface SerializedAuditLog {
 
 interface ActivityTableProps {
   logs: SerializedAuditLog[];
+  filters: ReturnType<typeof auditFilters>;
+  availableActions: string[];
+  hasNext: boolean;
 }
 
-export function ActivityTable({ logs }: ActivityTableProps) {
-  const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<string>("ALL");
-  const [actionFilter, setActionFilter] = useState<string>("ALL");
-
-  const availableActions = useMemo(() => {
-    const set = new Set(logs.map((l) => l.action));
-    return Array.from(set).sort();
-  }, [logs]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return logs.filter((log) => {
-      const matchesRole = roleFilter === "ALL" || log.userRole === roleFilter;
-      const matchesAction =
-        actionFilter === "ALL" || log.action === actionFilter;
-      const matchesQuery =
-        !q ||
-        log.action.toLowerCase().includes(q) ||
-        log.userEmail.toLowerCase().includes(q) ||
-        log.entityType.toLowerCase().includes(q) ||
-        log.entityId.toLowerCase().includes(q) ||
-        log.details.toLowerCase().includes(q);
-      return matchesRole && matchesAction && matchesQuery;
-    });
-  }, [logs, query, roleFilter, actionFilter]);
+export function ActivityTable({ logs, filters, availableActions, hasNext }: ActivityTableProps) {
+  const { page, q, role, action, briefId } = filters;
+  function pageUrl(target: number) {
+    const params = new URLSearchParams({ q, role, action, briefId, page: String(target) });
+    return "/activity?" + params.toString();
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <form method="get" action="/activity" className="flex flex-wrap items-center gap-3">
+        {briefId && <input type="hidden" name="briefId" value={briefId} />}
         <div className="relative flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#68736E]" />
           <input
             type="search"
             aria-label="Filter activity log"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            name="q" defaultValue={q} maxLength={200}
             placeholder="Filter by action, user, or entity..."
             className="w-full rounded-md border border-[#E0E5E2] bg-white py-1.5 pr-3 pl-8 text-xs text-[#17221E] placeholder:text-[#9CA3AF] focus:border-[#176B50] focus:outline-none"
           />
@@ -70,8 +54,8 @@ export function ActivityTable({ logs }: ActivityTableProps) {
             </label>
             <select
               id="action-filter"
-              value={actionFilter}
-              onChange={(e) => setActionFilter(e.target.value)}
+              name="action" defaultValue={action}
+              onChange={(e) => e.currentTarget.form?.requestSubmit()}
               className="rounded-md border border-[#E0E5E2] bg-white px-2.5 py-1.5 font-mono text-xs text-[#17221E] focus:border-[#176B50] focus:outline-none"
             >
               <option value="ALL">All actions</option>
@@ -92,8 +76,8 @@ export function ActivityTable({ logs }: ActivityTableProps) {
             </label>
             <select
               id="role-filter"
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
+              name="role" defaultValue={role}
+              onChange={(e) => e.currentTarget.form?.requestSubmit()}
               className="rounded-md border border-[#E0E5E2] bg-white px-2.5 py-1.5 text-xs text-[#17221E] focus:border-[#176B50] focus:outline-none"
             >
               <option value="ALL">All roles</option>
@@ -102,10 +86,12 @@ export function ActivityTable({ logs }: ActivityTableProps) {
             </select>
           </div>
         </div>
-      </div>
+        <button type="submit" className="rounded-md bg-[#176B50] px-3 py-2 text-xs text-white">Search</button>
+        <Link href="/activity" className="text-xs text-[#176B50] underline">Reset</Link>
+      </form>
 
       <div className="rounded-lg border border-[#E0E5E2] bg-white">
-        {filtered.length === 0 ? (
+        {logs.length === 0 ? (
           <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
             <ClipboardList className="h-7 w-7 text-[#68736E]" />
             <p className="mt-2 text-sm font-medium text-[#17221E]">
@@ -129,7 +115,7 @@ export function ActivityTable({ logs }: ActivityTableProps) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E0E5E2]">
-                {filtered.map((log) => (
+                {logs.map((log) => (
                   <tr key={log.id} className="hover:bg-[#F7F8FA]">
                     <td className="whitespace-nowrap px-4 py-2.5 font-mono text-[11px] text-[#68736E]">
                       {new Date(log.createdAt).toLocaleString("en-US", {
@@ -164,6 +150,11 @@ export function ActivityTable({ logs }: ActivityTableProps) {
           </div>
         )}
       </div>
+      <nav aria-label="Activity pages" className="flex items-center justify-end gap-4 text-xs text-[#176B50]">
+        {page > 1 && <Link href={pageUrl(page - 1)}>Previous</Link>}
+        <span className="text-[#68736E]">Page {page}</span>
+        {hasNext && <Link href={pageUrl(page + 1)}>Next</Link>}
+      </nav>
     </div>
   );
 }

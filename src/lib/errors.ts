@@ -108,6 +108,19 @@ export function handleApiError(error: unknown): NextResponse {
     );
   }
 
+  if (error instanceof SyntaxError) {
+    return NextResponse.json(
+      {
+        error: {
+          code: "INVALID_JSON",
+          message: "Malformed JSON request body",
+          details: null,
+        },
+      },
+      { status: 400 },
+    );
+  }
+
   console.error("[API_ERROR]", error);
   return NextResponse.json(
     {

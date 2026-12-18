@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, MessageSquare } from "lucide-react";
 import type { WorkflowState } from "@prisma/client";
 import {
   WorkflowNav,
@@ -25,6 +25,7 @@ import {
   LaunchScreen,
   type SerializedLaunchRecord,
 } from "@/components/planner/LaunchScreen";
+import { CampaignChatPanel } from "@/components/planner/CampaignChatPanel";
 import { WORKFLOW_STATE_LABELS } from "@/lib/workflow/state-machine";
 
 export interface PlannerBriefSummary {
@@ -210,6 +211,7 @@ export function PlannerWorkspace({
   );
   const [activeStage, setActiveStage] = useState<PlannerStage>("brief");
   const [focusedAssetId, setFocusedAssetId] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
 
   const activeBrief = isCreatingNew
     ? null
@@ -323,8 +325,29 @@ export function PlannerWorkspace({
             <Plus className="h-3.5 w-3.5 text-[#176B50]" />
             <span>New Brief</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setChatOpen((o) => !o)}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+              chatOpen
+                ? "border-[#176B50] bg-[#E6F2ED] text-[#176B50]"
+                : "border-[#E0E5E2] bg-white text-[#17221E] hover:bg-[#F7F8FA]"
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[#176B50]" />
+            <span>Assistant</span>
+          </button>
         </div>
       </div>
+
+      {chatOpen ? (
+        <CampaignChatPanel
+          briefId={activeBrief?.id ?? null}
+          onBriefUpdated={(updated) => upsertBriefState(updated)}
+          onClose={() => setChatOpen(false)}
+        />
+      ) : null}
 
       <WorkflowNav
         activeStage={activeStage}

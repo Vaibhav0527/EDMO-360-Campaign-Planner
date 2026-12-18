@@ -15,7 +15,7 @@ export async function PATCH(
     const user = await requireMarketingUser();
     const { id, assetId } = await context.params;
     const body = await request.json();
-    const brief = await updateAssetContent(user, id, assetId, body.content);
+    const brief = await updateAssetContent(user, id, assetId, body?.content);
     return NextResponse.json({ brief });
   } catch (error) {
     return handleApiError(error);

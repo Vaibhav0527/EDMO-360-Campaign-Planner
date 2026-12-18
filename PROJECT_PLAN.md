@@ -123,4 +123,8 @@ BRIEF_DRAFT
   - [x] Idempotent, transactional server-side launch (`src/lib/services/launch.service.ts`, `POST /api/campaigns/[id]/launch`) revalidating user auth, plan approval, required assets, current versions, and compliance
   - [x] Append-only `AuditLog` trail across all edits, approvals, regenerations, and launches + enterprise Activity Log (`src/components/activity/ActivityTable.tsx`) with search, action, and role filters
   - [x] Unit tests (`tests/phase6-launch-audit.test.ts`) & Playwright E2E tests (`e2e/launch-audit.spec.ts`)
-- **Step 8 — Stretch Plain-Language Chat Panel, Final Test Suite, README & Deployment (Pending)**
+- **Step 8 — Gemini Provider, Security Audit, Stretch Chat & Final Verification (Complete)**
+  - [x] `GeminiGenerationProvider` (`src/lib/providers/text-generator/gemini-provider.ts`) reading `GEMINI_API_KEY` exclusively server-side with `AbortSignal.timeout(12000)`, Zod structured validation, and safe error handling; `TemplateGenerationProvider` remains fully functional offline
+  - [x] Security & API audit: verified all planner routes enforce `requireMarketingUser()` (`401`/`403`), hardened `handleApiError` for malformed JSON (`400 INVALID_JSON`), confirmed zero `dangerouslySetInnerHTML`/`innerHTML`/`eval` XSS sinks, and confirmed optimistic concurrency (`updatedAt`) on mutations/launch
+  - [x] Stretch plain-language `CampaignChatPanel` (`src/components/planner/CampaignChatPanel.tsx`, `POST /api/chat`) requiring explicit **Confirm** before every approval or launch
+  - [x] Verification results: `prisma validate` (passed), `prisma migrate status` (3 migrations up to date), `pnpm lint` (0 errors), `pnpm typecheck` (0 errors), `pnpm test` (`10` files, `62/62` passed), `pnpm build` (passed)

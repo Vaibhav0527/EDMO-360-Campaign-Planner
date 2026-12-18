@@ -1,13 +1,21 @@
 import { requireMarketingPageAccess } from "@/lib/auth/session";
-import { listAuditLogs } from "@/lib/repositories/audit.repository";
+import { auditActions, listAuditLogs } from "@/lib/repositories/audit.repository";
 import {
   ActivityTable,
   type SerializedAuditLog,
 } from "@/components/activity/ActivityTable";
 
-export default async function ActivityLogPage() {
+export default async function ActivityLogPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requireMarketingPageAccess();
-  const logs = await listAuditLogs();
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(await searchParams)) {
+    if (typeof value === "string") params.set(key, value);
+  }
+  const [{ logs, filters, hasNext }, actions] = await Promise.all([
+    listAuditLogs(params), auditActions(),
+  ]);
 
   const serialized: SerializedAuditLog[] = logs.map((log) => ({
     id: log.id,
@@ -31,7 +39,8 @@ export default async function ActivityLogPage() {
         </p>
       </div>
 
-      <ActivityTable logs={serialized} />
+      <ActivityTable key={params.toString()} logs={serialized} filters={filters}
+        hasNext={hasNext} availableActions={actions} />
     </div>
   );
 }

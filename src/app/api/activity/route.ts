@@ -6,9 +6,7 @@ import { listAuditLogs } from "@/lib/repositories/audit.repository";
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     await requireMarketingUser();
-    const briefId = request.nextUrl.searchParams.get("briefId") ?? undefined;
-    const logs = await listAuditLogs(briefId);
-    return NextResponse.json({ logs });
+    return NextResponse.json(await listAuditLogs(request.nextUrl.searchParams));
   } catch (error) {
     return handleApiError(error);
   }

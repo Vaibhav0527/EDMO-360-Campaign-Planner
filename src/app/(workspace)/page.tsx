@@ -2,14 +2,14 @@ import Link from "next/link";
 import { ArrowUpRight, Calendar, Layers, Plus, Target } from "lucide-react";
 import { requireMarketingPageAccess } from "@/lib/auth/session";
 import { listEventBriefs } from "@/lib/repositories/brief.repository";
-import { listAuditLogs } from "@/lib/repositories/audit.repository";
+import { countAuditLogs } from "@/lib/repositories/audit.repository";
 import { WORKFLOW_STATE_LABELS } from "@/lib/workflow/state-machine";
 
 export default async function CampaignOverviewPage() {
   const user = await requireMarketingPageAccess();
-  const [briefs, recentLogs] = await Promise.all([
+  const [briefs, auditCount] = await Promise.all([
     listEventBriefs(),
-    listAuditLogs(),
+    countAuditLogs(),
   ]);
 
   const totalGoal = briefs.reduce((sum, b) => sum + b.registrationGoal, 0);
@@ -80,7 +80,7 @@ export default async function CampaignOverviewPage() {
             Audit Events
           </p>
           <p className="mt-1.5 font-mono text-2xl font-semibold tabular-nums text-[#17221E]">
-            {recentLogs.length}
+            {auditCount}
           </p>
           <p className="mt-1 text-[11px] text-[#68736E]">
             Tracked approvals &amp; sign-ins
