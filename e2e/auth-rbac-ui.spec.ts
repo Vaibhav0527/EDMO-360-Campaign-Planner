@@ -263,3 +263,19 @@ test.describe("EDMO 360 Step 2: DB Health, Auth, RBAC & Responsive UI", () => {
     });
   });
 });
+
+test("Dashboard logout keeps protected APIs closed after pending prefetches", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: /Maya Chen/ }).click();
+  await page.getByRole("button", { name: /Sign in to Workspace/i }).click();
+  await expect(page.getByRole("heading", { name: "Campaign Overview" })).toBeVisible();
+  const pending = page.request.get("/planner", { headers: { "next-router-prefetch": "1" } });
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await pending;
+  for (const route of ["/api/campaigns", "/api/activity"]) {
+    expect((await page.request.get(route)).status()).toBe(401);
+  }
+  await page.goto("/planner");
+  await expect(page).toHaveURL(/\/login/);
+});

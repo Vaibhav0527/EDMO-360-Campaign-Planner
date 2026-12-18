@@ -12,7 +12,7 @@ import {
 import {
   CPR_DISCLAIMER,
   computeEstimatedRegistrations,
-} from "@/lib/services/recommendation-engine";
+} from "@/lib/registration-estimate";
 
 export interface SerializedRecommendation {
   id: string;

@@ -1,3 +1,6 @@
+import { computeEstimatedRegistrations } from "@/lib/registration-estimate";
+export { computeEstimatedRegistrations, CPR_DISCLAIMER } from "@/lib/registration-estimate";
+import { AppError } from "@/lib/errors";
 import { CampaignChannel } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -37,29 +40,6 @@ export const FICTIONAL_CHANNEL_CPR: Record<CampaignChannel, number> = {
   ORGANIC: 0,
   EMAIL: 0,
 };
-
-export const CPR_DISCLAIMER =
-  "Cost per registration (CPR) values are fictional planning assumptions for Connected University, not real performance predictions.";
-
-/**
- * Calculates estimated registrations as floor(budget / CPR).
- * Zero-budget or zero-CPR channels (e.g., Organic, Email) always return 0
- * without inventing paid registrations.
- */
-export function computeEstimatedRegistrations(
-  budget: number,
-  costPerRegistration: number,
-): number {
-  if (
-    !Number.isFinite(budget) ||
-    !Number.isFinite(costPerRegistration) ||
-    budget <= 0 ||
-    costPerRegistration <= 0
-  ) {
-    return 0;
-  }
-  return Math.floor(budget / costPerRegistration);
-}
 
 function isGraduateOrProfessionalProgram(program: string): boolean {
   const lower = program.toLowerCase();
@@ -320,7 +300,7 @@ export async function generateEnhancedRecommendations(
       usedFallback: false,
     };
   } catch (error) {
-    console.warn("Gemini recommendation enhancement unavailable, using deterministic baseline:", error);
+    console.warn("[recommendations] Using offline baseline", error instanceof AppError ? error.code : "UNKNOWN");
     return {
       recommendations: baseline,
       providerLabel: "Template Fallback",

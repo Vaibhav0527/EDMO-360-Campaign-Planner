@@ -188,8 +188,8 @@ Workflow states on `EventBrief`:
 ## Generation Provider Architecture
 
 `GenerationProvider` (`src/lib/providers/text-generator/types.ts`) defines a unified structured interface for ad copy, landing page content, and registration forms:
-- **`GeminiGenerationProvider`** (`gemini-provider.ts`): Primary AI provider when `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` are configured (defaulting to low-latency `gemini-3.1-flash-lite` with `thinkingLevel: "minimal"`, configurable via `GEMINI_MODEL`). Enforces `45s` request timeouts (`GEMINI_TIMEOUT_MS`), bounded exponential-backoff retries within Vercel's `60s` `maxDuration`, and strict Zod schema validation across ad copy, landing pages, registration forms, recommendation reasoning, and natural-language chat.
-- **`TemplateGenerationProvider`** (`template-provider.ts`): Offline deterministic fallback provider. Activates automatically when `TEXT_GENERATOR_PROVIDER=template` or when Gemini times out, fails schema validation, or is unavailable. Every generated version and UI badge explicitly shows whether it came from **Gemini AI** or **Template Fallback**.
+- **`GeminiGenerationProvider`** (`gemini-provider.ts`): Primary AI provider when `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` are configured (defaulting to low-latency `gemini-3.1-flash-lite` with `thinkingLevel: "minimal"`, configurable via `GEMINI_MODEL`). Shares a 52-second generation budget across chat and follow-up generation calls. Enforces `45s` request timeouts (`GEMINI_TIMEOUT_MS`), bounded exponential-backoff retries within Vercel's `60s` `maxDuration`, and strict Zod schema validation across ad copy, landing pages, registration forms, recommendation reasoning, and natural-language chat.
+- **`TemplateGenerationProvider`** (`template-provider.ts`): Offline deterministic fallback provider. Activates automatically when `TEXT_GENERATOR_PROVIDER=template` or when Gemini times out, fails schema validation, or is unavailable. Generated versions show **Gemini AI** or **Template Fallback**. The studio labels manually saved versions **Manual edit** using the asset ID and version number from the audit log.
 - **AI Rate Limiting (`src/lib/rate-limit.ts`):** Sliding-window per-user rate limits (`429 RATE_LIMITED`) protect `/api/chat`, `/api/campaigns/[id]/recommendations`, `/api/campaigns/[id]/assets/generate`, and `/api/campaigns/[id]/assets/[assetId]/regenerate`.
 
 ---
@@ -201,18 +201,18 @@ Local verification results and remaining checks
 | Check | Command | Actual Result |
 | :--- | :--- | :--- |
 | Prisma Schema | `pnpm prisma validate` | Passed (`schema.prisma is valid`) |
-| DB Migrations | `pnpm prisma migrate status` | Live status unavailable. Supabase was unreachable in the verification environment. |
+| DB Migrations | `pnpm prisma migrate status` | Applied all three SQL migrations to an isolated test database. Live Supabase migration status remains unverified. |
 | ESLint | `pnpm lint` | Passed (0 errors) |
 | TypeScript | `pnpm typecheck` | Passed (`tsc --noEmit`, 0 errors) |
-| Unit & Integration | `pnpm test` | Passed (**12 test files, 70 tests passed** in Vitest) |
+| Unit & Integration | `pnpm test` | Passed (**14 test files, 84 tests passed** in Vitest) |
 | Production Build | `pnpm build` | Passed (`prisma generate && next build --webpack`) |
-| E2E Showcase & RBAC | `pnpm exec playwright test e2e/final-showcase.spec.ts` | Pending authenticated rerun of the expanded responsive checks. |
+| End-to-end | `pnpm test:e2e` | 16 passed in installed Chrome against a local production build with an isolated PGlite database and template generation. Includes desktop, tablet and mobile checks. |
 
 ---
 
 The local browser smoke check verified login redirects with no horizontal overflow at 390, 768 and 1440 pixels. Anonymous activity and chat requests returned 401. Gemini tests use simulated responses. A successful live Gemini request still needs verification.
 
-For the full browser suite, use a dedicated test database with fictional seed data. Run `pnpm exec playwright install chromium`, build the application and run `pnpm test:e2e`. The tests create campaigns and simulated launch records. The showcase updates screenshots under `docs/screenshots`.
+For the full browser suite, use a dedicated test database with fictional seed data and export `TEXT_GENERATOR_PROVIDER=template` in the test shell. The offline chat test skips other providers. Live Gemini responses are outside this suite. Run `pnpm exec playwright install chromium`, build the application and run `pnpm test:e2e`. The tests create campaigns and simulated launch records. The showcase writes to `test-results/showcase`. Set `UPDATE_DOCS_SCREENSHOTS=1` to refresh `docs/screenshots` or `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome.
 
 ## Screenshots
 
@@ -260,6 +260,12 @@ To redeploy:
    ```
 
 ---
+
+## Demo data and session handling
+
+The dashboard excludes recognized QA fixtures from campaign totals by default when regular campaigns exist. Use **Show test campaigns** to include them. The planner and audit log retain the complete history.
+
+The proxy reads signed session cookies without renewing them on background requests. Sign-out verifies that the session has cleared before replacing the current page with the login screen.
 
 ## Known Limitations & Future Improvements
 

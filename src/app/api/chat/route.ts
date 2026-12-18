@@ -1,3 +1,4 @@
+import { withChatDeadline } from "@/lib/providers/text-generator/gemini-provider";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireMarketingUser } from "@/lib/auth/session";
@@ -34,7 +35,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const user = await requireMarketingUser();
     enforceRateLimit(user.id, "chat", { maxRequests: 25, windowMs: 60_000 });
     const body = chatRequestSchema.parse(await request.json());
-    const result = await handleChatCommand(user, body);
+    const result = await withChatDeadline(() => handleChatCommand(user, body));
     return NextResponse.json(result);
   } catch (error) {
     return handleApiError(error);

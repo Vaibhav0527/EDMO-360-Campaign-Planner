@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { CampaignChannel, GeneratorProviderType } from "@prisma/client";
 import { z } from "zod";
 import { AppError } from "@/lib/errors";
@@ -27,6 +28,12 @@ export interface GeminiProviderConfig {
 const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
 const DEFAULT_GEMINI_TIMEOUT_MS = 45000;
 const DEFAULT_VERCEL_EXECUTION_BUDGET_MS = 52000;
+
+// Chat can call both the intent parser and a second generator in one request.
+const chatDeadline = new AsyncLocalStorage<number>();
+export function withChatDeadline<T>(run: () => T): T {
+  return chatDeadline.run(Date.now() + DEFAULT_VERCEL_EXECUTION_BUDGET_MS, run);
+}
 
 const CHANNEL_GUIDANCE: Record<CampaignChannel, string> = {
   GOOGLE_SEARCH: "Direct high-intent search copy within strict char limits.",
@@ -79,7 +86,7 @@ export class GeminiGenerationProvider implements GenerationProvider {
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
-  private readonly overallDeadlineMs: number;
+  private readonly deadlineAt: number;
   private readonly fetchFn: typeof fetch;
 
   constructor(config: GeminiProviderConfig = {}) {
@@ -89,9 +96,10 @@ export class GeminiGenerationProvider implements GenerationProvider {
       DEFAULT_GEMINI_MODEL;
     this.timeoutMs = resolveConfiguredTimeoutMs(config.timeoutMs);
     this.maxRetries = config.maxRetries ?? 2;
-    this.overallDeadlineMs =
-      config.overallDeadlineMs ??
-      Math.max(this.timeoutMs, DEFAULT_VERCEL_EXECUTION_BUDGET_MS);
+    this.deadlineAt = Math.min(
+      chatDeadline.getStore() ?? Infinity,
+      Date.now() + (config.overallDeadlineMs ?? DEFAULT_VERCEL_EXECUTION_BUDGET_MS),
+    );
     this.fetchFn = config.fetchFn ?? fetch;
   }
 
@@ -102,9 +110,9 @@ export class GeminiGenerationProvider implements GenerationProvider {
   public async requestStructuredJson<T>(
     prompt: string,
     schema: z.ZodType<T>,
-    options: { temperature?: number; maxOutputTokens?: number } = {},
+    options: { temperature?: number; maxOutputTokens?: number; retryInvalidOutput?: boolean } = {},
   ): Promise<T> {
-    const deadlineAt = Date.now() + this.overallDeadlineMs;
+    const deadlineAt = this.deadlineAt;
     let lastError: unknown;
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
@@ -128,7 +136,9 @@ export class GeminiGenerationProvider implements GenerationProvider {
         const backoffMs = 300 * 2 ** attempt;
         if (
           attempt < this.maxRetries &&
-          isRetryableProviderError(error) &&
+          (isRetryableProviderError(error) ||
+            (options.retryInvalidOutput && attempt === 0 && error instanceof AppError &&
+              ["PROVIDER_INVALID_JSON", "PROVIDER_SCHEMA_ERROR", "PROVIDER_INVALID_RESPONSE"].includes(error.code))) &&
           postRemainingMs > backoffMs + 2000
         ) {
           await new Promise((resolve) => setTimeout(resolve, backoffMs));
@@ -137,7 +147,7 @@ export class GeminiGenerationProvider implements GenerationProvider {
         throw error;
       }
     }
-    throw lastError;
+    throw lastError ?? new AppError("Gemini execution budget exhausted", 504, "PROVIDER_TIMEOUT");
   }
 
   private async executeStructuredRequest<T>(
@@ -145,7 +155,7 @@ export class GeminiGenerationProvider implements GenerationProvider {
     schema: z.ZodType<T>,
     attempt: number,
     attemptTimeoutMs: number,
-    options: { temperature?: number; maxOutputTokens?: number },
+    options: { temperature?: number; maxOutputTokens?: number; retryInvalidOutput?: boolean },
   ): Promise<T> {
     if (!this.apiKey) {
       throw new AppError(
@@ -228,10 +238,10 @@ export class GeminiGenerationProvider implements GenerationProvider {
     try {
       const payload = (await response.json()) as {
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         }>;
       };
-      rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+      rawText = payload.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text ?? "").join("");
     } catch {
       throw new AppError(
         "Gemini API returned malformed envelope JSON",

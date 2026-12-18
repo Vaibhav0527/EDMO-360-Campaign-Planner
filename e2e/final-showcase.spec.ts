@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
-const DOCS_SCREENSHOT_DIR = path.resolve(process.cwd(), "docs/screenshots");
+const DOCS_SCREENSHOT_DIR = path.resolve(process.cwd(), process.env.UPDATE_DOCS_SCREENSHOTS === "1" ? "docs/screenshots" : "test-results/showcase");
 fs.mkdirSync(DOCS_SCREENSHOT_DIR, { recursive: true });
 
 async function captureLayouts(page: Page, screen: string) {

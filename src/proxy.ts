@@ -1,9 +1,7 @@
-import NextAuth from "next-auth";
+import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
-import { authConfig } from "@/auth.config";
+import type { NextRequest } from "next/server";
 import { sanitizeCallbackUrl } from "@/lib/auth/redirects";
-
-const { auth } = NextAuth(authConfig);
 
 const PUBLIC_PATHS = ["/login", "/api/auth", "/api/health"];
 const AUTHENTICATED_SHARED_PATHS = ["/profile", "/access-denied"];
@@ -14,7 +12,7 @@ function matchesPrefix(pathname: string, prefixes: string[]): boolean {
   );
 }
 
-export const proxy = auth((req) => {
+export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
 
   if (
@@ -27,12 +25,20 @@ export const proxy = auth((req) => {
 
   // API routes enforce auth and role checks explicitly and return JSON 401/403.
   if (pathname.startsWith("/api/")) {
-    return NextResponse.next();
+    const response = NextResponse.next();
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
   }
 
-  const sessionUser = req.auth?.user;
+  // Read only. A slow dashboard prefetch must never set a fresh session
+  // cookie after a concurrent sign-out has already cleared it.
+  const sessionUser = await getToken({
+    req,
+    secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
+    secureCookie: req.nextUrl.protocol === "https:",
+  });
 
-  if (!sessionUser) {
+  if (!sessionUser?.id) {
     const loginUrl = new URL("/login", req.url);
     const safeCallback = sanitizeCallbackUrl(`${pathname}${search}`);
     loginUrl.searchParams.set("callbackUrl", safeCallback);
@@ -53,7 +59,7 @@ export const proxy = auth((req) => {
   const res = NextResponse.next();
   res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
   return res;
-});
+}
 
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],

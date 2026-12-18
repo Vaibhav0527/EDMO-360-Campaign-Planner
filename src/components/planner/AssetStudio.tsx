@@ -1,5 +1,6 @@
 "use client";
 
+import { versionLabel } from "@/lib/asset-origin";
 import { useState } from "react";
 import type { AssetStatus, AssetType, CampaignChannel } from "@prisma/client";
 import {
@@ -27,6 +28,7 @@ export interface SerializedAssetVersion {
   versionNumber: number;
   content: unknown;
   generatorProvider: string;
+  manuallyEdited?: boolean;
   createdAt: string;
 }
 
@@ -49,9 +51,6 @@ interface AssetStudioProps {
   onUpdated: (updatedBrief: unknown) => void;
 }
 
-function formatProviderBadge(provider?: string | null): string {
-  return provider === "LLM" ? "Gemini AI" : "Template Fallback";
-}
 
 function getAssetIcon(assetType: AssetType) {
   switch (assetType) {
@@ -397,7 +396,10 @@ export function AssetStudio({
         return;
       }
       syncDraftsFromBrief(data.brief);
-      setNotice("Regenerated asset from template provider. Approval reset to Draft.");
+      const regenerated = (data.brief.assets as SerializedCampaignAsset[]).find(
+        (asset) => asset.id === activeAsset.id,
+      );
+      setNotice(`Regenerated asset using ${versionLabel(regenerated?.currentVersion)}. Approval reset to Draft.`);
       onUpdated(data.brief);
     } catch {
       setError("Network error while regenerating asset.");
@@ -498,12 +500,12 @@ export function AssetStudio({
           assets approved · Source:{" "}
           <span
             className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
-              activeAsset.currentVersion?.generatorProvider === "LLM"
+              !activeAsset.currentVersion?.manuallyEdited && activeAsset.currentVersion?.generatorProvider === "LLM"
                 ? "bg-[#E6F2ED] text-[#176B50]"
                 : "bg-[#F7F8FA] text-[#68736E]"
             }`}
           >
-            {formatProviderBadge(activeAsset.currentVersion?.generatorProvider)}
+            {versionLabel(activeAsset.currentVersion)}
           </span>
         </p>
         <button
@@ -1005,7 +1007,7 @@ export function AssetStudio({
                   <span className="font-mono font-semibold text-[#17221E]">
                     v{ver.versionNumber}{" "}
                     <span className="font-normal text-[#68736E]">
-                      ({formatProviderBadge(ver.generatorProvider)})
+                      ({versionLabel(ver)})
                     </span>
                   </span>
                   <span className="font-mono text-[#68736E]">

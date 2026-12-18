@@ -78,14 +78,18 @@ test.describe("Step 5: Asset Generation & Creative Editing Studio", () => {
     await expect(page.getByText("DRAFT", { exact: true })).toBeVisible();
     await expect(page.getByText("Version History (2)")).toBeVisible();
 
+    await expect(page.getByText("Manual edit", { exact: true })).toBeVisible();
+
     // Regenerate -> creates v3 and keeps DRAFT
     await page.getByRole("button", { name: "Regenerate", exact: true }).click();
     await expect(
       page.getByText(
-        "Regenerated asset from template provider. Approval reset to Draft.",
+        /Regenerated asset using (Gemini AI|Template Fallback)\. Approval reset to Draft\./,
       ),
     ).toBeVisible({ timeout: 25000 });
     await expect(page.getByText("Version History (3)")).toBeVisible();
+
+    await expect(page.getByText("(Manual edit)", { exact: true })).toBeVisible();
 
     // Reload and confirm v3 persists from PostgreSQL
     await page.reload({ waitUntil: "domcontentloaded" });

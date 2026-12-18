@@ -1,3 +1,4 @@
+import { isDemoTestBrief } from "@/lib/demo-briefs";
 import Link from "next/link";
 import { ArrowUpRight, Calendar, Layers, Plus, Target } from "lucide-react";
 import { requireMarketingPageAccess } from "@/lib/auth/session";
@@ -5,12 +6,17 @@ import { listEventBriefs } from "@/lib/repositories/brief.repository";
 import { countAuditLogs } from "@/lib/repositories/audit.repository";
 import { WORKFLOW_STATE_LABELS } from "@/lib/workflow/state-machine";
 
-export default async function CampaignOverviewPage() {
+export default async function CampaignOverviewPage({ searchParams }: { searchParams: Promise<{ tests?: string }> }) {
   const user = await requireMarketingPageAccess();
-  const [briefs, auditCount] = await Promise.all([
+  const [allBriefs, auditCount] = await Promise.all([
     listEventBriefs(),
     countAuditLogs(),
   ]);
+
+  const showTests = (await searchParams).tests === "show";
+  const regular = allBriefs.filter((brief) => !isDemoTestBrief(brief.title));
+  const testCount = allBriefs.length - regular.length;
+  const briefs = showTests || !regular.length ? allBriefs : regular;
 
   const totalGoal = briefs.reduce((sum, b) => sum + b.registrationGoal, 0);
   const totalBudget = briefs.reduce((sum, b) => sum + b.paidBudget, 0);
@@ -38,10 +44,18 @@ export default async function CampaignOverviewPage() {
         </Link>
       </div>
 
+      {testCount > 0 && regular.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52635C]">
+          <span>{testCount} test campaigns {showTests ? "included in" : "excluded from"} campaign totals. Audit events include all campaigns.</span>
+          <Link className="font-medium text-[#176B50] underline" href={showTests ? "/" : "/?tests=show"}>
+            {showTests ? "Hide test campaigns" : "Show test campaigns"}
+          </Link>
+        </div>
+      )}
       <div className="grid divide-y divide-[#E0E5E2] rounded-md border border-[#E0E5E2] bg-white sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4">
         <div className="p-4">
           <p className="text-[11px] font-medium uppercase tracking-wider text-[#68736E]">
-            Active Briefs
+            Campaign Briefs
           </p>
           <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-[#17221E]">
             {briefs.length}
@@ -71,7 +85,7 @@ export default async function CampaignOverviewPage() {
             ${totalBudget.toLocaleString()}
           </p>
           <p className="mt-0.5 text-[11px] text-[#68736E]">
-            Across all briefs
+            Across displayed briefs
           </p>
         </div>
 

@@ -6,7 +6,9 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 import type { AuthenticatedUser } from "@/lib/auth/roles";
-import { ValidationError } from "@/lib/errors";
+import { SUPPORTED_TIMEZONES } from "@/lib/validation/brief.schema";
+import { AppError, ValidationError } from "@/lib/errors";
+import { versionLabel } from "@/lib/asset-origin";
 import { eventInstant } from "@/lib/event-time";
 import {
   GeminiGenerationProvider,
@@ -51,6 +53,17 @@ function resolveAssetProviderLabel(
   return hasLlm ? "Gemini AI" : "Template Fallback";
 }
 
+// Keep explicit fields intact even when the provider normalizes or omits them.
+export function explicitBriefFields(message: string) {
+  const fields: { title?: string; audience?: string } = {};
+  const pattern = /(?:^|[.;!\n]\s*|,\s*|\s+)(title(?:\s+it)?|target(?:\s+audience)?|audience)\s*(?::|=|\bis\b|\s)\s*(?:"([^"]+)"|(.+?))(?=[.;!]?(?:\s*$|\s*(?:[;,]|\n)\s*(?:title|target|audience|goal|budget|time|date)\b)|[.;!]\s+|\n|\s+(?:goal|time|budget|title|audience)\s*[:=])/gi;
+  for (const match of message.matchAll(pattern)) {
+    const key = match[1].toLowerCase().startsWith("title") ? "title" : "audience";
+    fields[key] = (match[2] ?? match[3]).trim();
+  }
+  return fields;
+}
+
 export function parsePlainLanguageBrief(message: string, now = new Date()) {
   const lower = message.toLowerCase();
 
@@ -60,7 +73,7 @@ export function parsePlainLanguageBrief(message: string, now = new Date()) {
   else if (lower.includes("campus")) eventType = "Campus Visit";
   else if (lower.includes("workshop")) eventType = "Workshop";
 
-  const budgetMatch = message.match(/\$\s?([\d,]+)/);
+  const budgetMatch = message.match(/(?:\$\s*|\bbudget\s*[:=]\s*)([\d,]+)/i);
   const paidBudget = budgetMatch
     ? Math.max(0, Number(budgetMatch[1].replace(/,/g, "")))
     : 3000;
@@ -68,14 +81,25 @@ export function parsePlainLanguageBrief(message: string, now = new Date()) {
   const goalMatch = message.match(
     /(\d+)\s+(?:registrations|registrants|leads|goal)/i,
   );
-  const registrationGoal = goalMatch ? Math.max(1, Number(goalMatch[1])) : 100;
+  const goal = message.match(/\bgoal\s*[:=]?\s*([\d,]+)/i)?.[1] ?? goalMatch?.[1];
+  const registrationGoal = goal ? Number(goal.replace(/,/g, "")) : 100;
 
   const programMatch = message.match(
     /(?:for\s+(?:the\s+)?)([A-Za-z0-9\s.&-]+?)(?:\s+on\s+|\s+with\s+|\s+at\s+|$)/i,
   );
   const program = programMatch?.[1]?.trim() || "Online MBA";
 
-  const timezone = "America/New_York";
+  const timezone = SUPPORTED_TIMEZONES.find(zone => lower.includes(zone.toLowerCase()))
+    ?? (/\b(chicago|central|cst|cdt)\b/i.test(message) ? "America/Chicago"
+      : /\b(denver|mountain|mst|mdt)\b/i.test(message) ? "America/Denver"
+      : /\b(los angeles|pacific|pst|pdt)\b/i.test(message) ? "America/Los_Angeles"
+      : /\bphoenix\b/i.test(message) ? "America/Phoenix" : "America/New_York");
+  const clock = message.match(/\b(?:at\s+|time\s*:?\s*)(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  const hour = Number(clock?.[1] ?? 18);
+  const period = clock?.[3]?.toLowerCase();
+  if (period && (hour < 1 || hour > 12)) throw new ValidationError("Invalid event time.");
+  const hour24 = period ? hour % 12 + (period === "pm" ? 12 : 0) : hour;
+  const wallTime = String(hour24).padStart(2, "0") + ":" + (clock?.[2] ?? "00");
   const match = message.match(
     /\bon\s+([a-z]+)\s+(\d{1,2})\b(?:,?\s+(\d{4})\b)?/i,
   );
@@ -107,19 +131,19 @@ export function parsePlainLanguageBrief(message: string, now = new Date()) {
         timeZone: timezone,
       }).format(now),
   );
-  function atSix(y: number) {
+  function atLocalTime(y: number) {
     const local = [
       y,
       String(month).padStart(2, "0"),
       String(day).padStart(2, "0"),
     ].join("-");
-    return eventInstant(local + "T18:00", timezone);
+    return eventInstant(local + "T" + wallTime, timezone);
   }
   let dateTime: string;
   try {
-    dateTime = atSix(year);
+    dateTime = atLocalTime(year);
     if (!match?.[3] && Date.parse(dateTime) <= now.getTime()) {
-      dateTime = atSix(year + 1);
+      dateTime = atLocalTime(year + 1);
     }
   } catch {
     throw new ValidationError(
@@ -134,6 +158,7 @@ export function parsePlainLanguageBrief(message: string, now = new Date()) {
     dateTime,
     timezone,
     audience: `Prospective ${program} students exploring Connected University`,
+    ...explicitBriefFields(message),
     registrationGoal,
     paidBudget,
   };
@@ -158,7 +183,7 @@ const aiChatIntentSchema = z.object({
       program: z.string().trim().min(2).max(120),
       title: z.string().trim().min(3).max(160),
       dateLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
-      timezone: z.string().trim().min(3).max(60).default("America/New_York"),
+      timezone: z.enum(SUPPORTED_TIMEZONES).default("America/New_York"),
       audience: z.string().trim().min(5).max(240),
       registrationGoal: z.number().int().min(1).max(100000),
       paidBudget: z.number().int().min(0).max(5000000),
@@ -173,7 +198,7 @@ const aiChatIntentSchema = z.object({
         isSelected: z.boolean().optional(),
       }),
     )
-    .optional(),
+    .nullish(),
   regenerateTarget: z
     .object({
       channel: z.nativeEnum(CampaignChannel).nullable().optional(),
@@ -202,6 +227,7 @@ async function handleWithGemini(
     ? JSON.stringify({
         id: activeBrief.id,
         title: activeBrief.title,
+        audience: activeBrief.audience,
         program: activeBrief.program,
         eventType: activeBrief.eventType,
         workflowState: activeBrief.workflowState,
@@ -246,7 +272,10 @@ async function handleWithGemini(
     `- REQUEST_APPROVE_PLAN / REQUEST_APPROVE_ASSETS / REQUEST_LAUNCH: user asks to approve plan, approve assets, or launch.`,
     `- EXPLAIN: user asks a question about recommendations, CPR assumptions, budgets, compliance, or next steps.`,
     `- CLARIFY: essential info is missing to act safely.`,
-    `Return ONLY valid JSON matching: { intent, reply, briefDraft?, budgetUpdates?, regenerateTarget? }.`,
+    "Return one JSON object with intent and a short reply (under 500 characters). Omit unrelated keys.",
+    "CREATE_BRIEF requires briefDraft with eventType, program, title, dateLocal, timezone, audience, registrationGoal (integer), paidBudget (integer USD). Preserve explicit user values. Use America/New_York unless specified. Use 100 for an omitted goal. Never return a currency symbol in a numeric field.",
+    "UPDATE_BUDGETS requires budgetUpdates, an array of {channel, editedBudget?, isSelected?}. REGENERATE_ASSET requires regenerateTarget: {assetType, channel?}. Use uppercase enums.",
+
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -255,10 +284,14 @@ async function handleWithGemini(
   try {
     parsed = await gemini.requestStructuredJson(prompt, aiChatIntentSchema, {
       temperature: 0.25,
-      maxOutputTokens: 640,
+      maxOutputTokens: 1024,
+      retryInvalidOutput: true,
     });
   } catch (error) {
-    console.warn("Gemini chat fallback to deterministic parser:", error);
+    console.warn("[chat] Using offline parser", {
+      model: gemini.model,
+      code: error instanceof AppError ? error.code : "UNKNOWN",
+    });
     return null;
   }
 
@@ -283,13 +316,14 @@ async function handleWithGemini(
           dateTime: isoDate,
           timezone: parsed.briefDraft.timezone,
           audience: parsed.briefDraft.audience,
+          ...explicitBriefFields(msg),
           registrationGoal: parsed.briefDraft.registrationGoal,
           paidBudget: parsed.briefDraft.paidBudget,
         },
         { generateRecommendations: true },
       );
       return {
-        reply: `${parsed.reply} Created "${parsed.briefDraft.title}" and generated ${brief?.recommendations.length ?? 0} channel recommendations.`,
+        reply: `${parsed.reply} Created "${brief?.title ?? parsed.briefDraft.title}" and generated ${brief?.recommendations.length ?? 0} channel recommendations.`,
         brief,
         pendingAction: null,
         providerLabel,
@@ -338,7 +372,7 @@ async function handleWithGemini(
         reply: `Generated ${updated?.assets.length ?? 0} campaign assets using ${assetProvider}.`,
         brief: updated,
         pendingAction: null,
-        providerLabel,
+        providerLabel: assetProvider,
       };
     }
 
@@ -350,11 +384,12 @@ async function handleWithGemini(
         };
       }
       const target = parsed.regenerateTarget;
-      const asset = activeBrief.assets.find(
-        (a) =>
-          (target?.channel && a.channel === target.channel) ||
-          (target?.assetType && a.assetType === target.assetType),
+      const matches = activeBrief.assets.filter((a) =>
+        (target?.channel || target?.assetType) &&
+        (!target.channel || a.channel === target.channel) &&
+        (!target.assetType || a.assetType === target.assetType),
       );
+      const asset = matches.length === 1 ? matches[0] : null;
       if (!asset) {
         return {
           reply:
@@ -363,11 +398,12 @@ async function handleWithGemini(
         };
       }
       const updated = await regenerateAsset(user, activeBrief.id, asset.id);
+      const source = versionLabel(updated?.assets.find((a) => a.id === asset.id)?.currentVersion);
       return {
-        reply: `Regenerated "${asset.title}" using ${resolveAssetProviderLabel(updated)}.`,
+        reply: `Regenerated "${asset.title}" using ${source}.`,
         brief: updated,
         pendingAction: null,
-        providerLabel,
+        providerLabel: source,
       };
     }
 
@@ -548,12 +584,18 @@ export async function handleChatCommand(
 
   // Deterministic fallback commands
   if (lower.startsWith("plan ") || lower.includes("create a brief")) {
+    if (!/\bfor\s+\S/i.test(msg) || !/\bon\s+[a-z]+\s+\d{1,2}\b/i.test(msg)) {
+      return {
+        reply: "Please include the program and event date, for example: Plan a webinar for the Online MBA on Jan 14 with $4,000.",
+        providerLabel: "Template Fallback",
+      };
+    }
     const parsed = parsePlainLanguageBrief(msg);
     const brief = await createEventBrief(user, parsed, {
       generateRecommendations: true,
     });
     return {
-      reply: `Created "${parsed.title}" ($${parsed.paidBudget.toLocaleString()} budget, goal ${parsed.registrationGoal}) for ${new Date(parsed.dateTime).toLocaleString("en-US", { timeZone: parsed.timezone, dateStyle: "medium", timeStyle: "short" })} New York time and generated ${brief?.recommendations.length ?? 0} channel recommendations.`,
+      reply: `Created "${parsed.title}" ($${parsed.paidBudget.toLocaleString()} budget, goal ${parsed.registrationGoal}) for ${new Date(parsed.dateTime).toLocaleString("en-US", { timeZone: parsed.timezone, dateStyle: "medium", timeStyle: "short" })} ${parsed.timezone} and generated ${brief?.recommendations.length ?? 0} channel recommendations.`,
       brief,
       pendingAction: null,
       providerLabel: "Template Fallback",

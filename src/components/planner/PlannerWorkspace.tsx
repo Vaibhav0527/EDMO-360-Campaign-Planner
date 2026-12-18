@@ -99,6 +99,7 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
         versionNumber: number;
         content: unknown;
         generatorProvider: string;
+        manuallyEdited?: boolean;
         createdAt: string | Date;
       } | null;
       versions: Array<{
@@ -106,6 +107,7 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
         versionNumber: number;
         content: unknown;
         generatorProvider: string;
+        manuallyEdited?: boolean;
         createdAt: string | Date;
       }>;
     }>;
@@ -166,6 +168,7 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
             versionNumber: a.currentVersion.versionNumber,
             content: a.currentVersion.content,
             generatorProvider: a.currentVersion.generatorProvider,
+            manuallyEdited: a.currentVersion.manuallyEdited,
             createdAt:
               typeof a.currentVersion.createdAt === "string"
                 ? a.currentVersion.createdAt
@@ -177,6 +180,7 @@ function serializeApiBrief(raw: unknown): PlannerBriefSummary {
         versionNumber: v.versionNumber,
         content: v.content,
         generatorProvider: v.generatorProvider,
+        manuallyEdited: v.manuallyEdited,
         createdAt:
           typeof v.createdAt === "string"
             ? v.createdAt

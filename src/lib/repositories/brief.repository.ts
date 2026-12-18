@@ -1,3 +1,4 @@
+import { editHistory, withEditOrigins } from "@/lib/asset-origin";
 import { EventBrief, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 
@@ -29,9 +30,10 @@ export async function findEventBriefById(
   tx: Prisma.TransactionClient = prisma,
   includeRetired = false,
 ) {
-  return tx.eventBrief.findUnique({
+  const brief = await tx.eventBrief.findUnique({
     where: { id },
     include: {
+      auditLogs: editHistory,
       recommendations: {
         orderBy: { channel: "asc" },
       },
@@ -52,4 +54,5 @@ export async function findEventBriefById(
       launchRecord: true,
     },
   });
+  return brief && withEditOrigins(brief);
 }

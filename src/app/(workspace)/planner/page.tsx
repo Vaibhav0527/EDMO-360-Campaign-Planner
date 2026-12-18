@@ -1,3 +1,5 @@
+import { isDemoTestBrief } from "@/lib/demo-briefs";
+import { editHistory, withEditOrigins } from "@/lib/asset-origin";
 import { requireMarketingPageAccess } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
 import {
@@ -16,6 +18,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
   const briefs = await prisma.eventBrief.findMany({
     orderBy: { updatedAt: "desc" },
     include: {
+      auditLogs: editHistory,
       plan: true,
       launchRecord: true,
       recommendations: {
@@ -34,7 +37,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
     },
   });
 
-  const serialized: PlannerBriefSummary[] = briefs.map((b) => ({
+  const serialized: PlannerBriefSummary[] = briefs.map(withEditOrigins).map((b) => ({
     id: b.id,
     institution: b.institution,
     eventType: b.eventType,
@@ -78,6 +81,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
             versionNumber: a.currentVersion.versionNumber,
             content: a.currentVersion.content,
             generatorProvider: a.currentVersion.generatorProvider,
+            manuallyEdited: a.currentVersion.manuallyEdited,
             createdAt: a.currentVersion.createdAt.toISOString(),
           }
         : null,
@@ -86,6 +90,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
         versionNumber: v.versionNumber,
         content: v.content,
         generatorProvider: v.generatorProvider,
+        manuallyEdited: v.manuallyEdited,
         createdAt: v.createdAt.toISOString(),
       })),
     })),
@@ -101,7 +106,7 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
 
   return (
     <PlannerWorkspace
-      initialBriefs={serialized}
+      initialBriefs={serialized.sort((a, b) => Number(isDemoTestBrief(a.title)) - Number(isDemoTestBrief(b.title)))}
       initialBriefId={resolvedParams.briefId}
     />
   );
