@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireMarketingUser } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/errors";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import {
   generateRecommendationsForBrief,
   saveRecommendationEdits,
@@ -16,6 +17,10 @@ export async function POST(
 ): Promise<NextResponse> {
   try {
     const user = await requireMarketingUser();
+    enforceRateLimit(user.id, "ai-recommendations", {
+      maxRequests: 15,
+      windowMs: 60_000,
+    });
     const { id } = await context.params;
     const brief = await generateRecommendationsForBrief(user, id);
     return NextResponse.json({ brief });
@@ -30,6 +35,10 @@ export async function PATCH(
 ): Promise<NextResponse> {
   try {
     const user = await requireMarketingUser();
+    enforceRateLimit(user.id, "ai-recommendations", {
+      maxRequests: 15,
+      windowMs: 60_000,
+    });
     const { id } = await context.params;
     const body = await request.json();
     const brief = await saveRecommendationEdits(user, id, body);

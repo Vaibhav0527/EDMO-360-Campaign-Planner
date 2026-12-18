@@ -1,4 +1,9 @@
 import { CampaignChannel } from "@prisma/client";
+import { z } from "zod";
+import {
+  GeminiGenerationProvider,
+  isGeminiConfigured,
+} from "@/lib/providers/text-generator";
 
 export interface RecommendationBriefInput {
   eventType: string;
@@ -228,4 +233,98 @@ export function generateDeterministicRecommendations(
       isSelected: spec.defaultSelected,
     };
   });
+}
+
+const aiRecommendationSchema = z.object({
+  recommendations: z
+    .array(
+      z.object({
+        channel: z.nativeEnum(CampaignChannel),
+        audience: z.string().trim().min(10).max(220),
+        reason: z.string().trim().min(10).max(280),
+        isSelected: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(6),
+});
+
+export interface EnhancedRecommendationResult {
+  recommendations: GeneratedRecommendationOption[];
+  providerLabel: string;
+  usedFallback: boolean;
+}
+
+/**
+ * Enhances deterministic recommendations with Gemini AI audience targeting and reasoning
+ * when LLM mode is configured. Budget math, CPR, and registration estimates remain
+ * 100% deterministic on the server.
+ */
+export async function generateEnhancedRecommendations(
+  brief: RecommendationBriefInput,
+): Promise<EnhancedRecommendationResult> {
+  const baseline = generateDeterministicRecommendations(brief);
+  if (!isGeminiConfigured()) {
+    return {
+      recommendations: baseline,
+      providerLabel: "Template Fallback",
+      usedFallback: false,
+    };
+  }
+
+  try {
+    const gemini = new GeminiGenerationProvider({
+      apiKey: process.env.GEMINI_API_KEY,
+      model: process.env.GEMINI_MODEL,
+      timeoutMs: 10000,
+    });
+    const channelList = baseline.map((item) => item.channel).join(", ");
+    const prompt = [
+      `You are a higher-education enrollment strategist for Connected University.`,
+      `Enhance audience targeting and recommendation rationale for these channels: ${channelList}.`,
+      `Event brief: ${brief.program} ${brief.eventType} ("${brief.title}"), target audience "${brief.audience}", registration goal ${brief.registrationGoal}, paid budget $${brief.paidBudget} USD.`,
+      `Rules:`,
+      `- Return an entry for each channel from [${channelList}].`,
+      `- Never invent budgets, CPR numbers, or registration guarantees.`,
+      `- Never promise guaranteed admission, employment, or salary outcomes.`,
+      `Return ONLY JSON: { "recommendations": [{ "channel": "...", "audience": "...", "reason": "...", "isSelected": true|false }] }.`,
+    ].join("\n");
+
+    const ai = await gemini.requestStructuredJson(prompt, aiRecommendationSchema, {
+      temperature: 0.35,
+    });
+    const byChannel = new Map(ai.recommendations.map((r) => [r.channel, r]));
+
+    const merged = baseline.map((item) => {
+      const override = byChannel.get(item.channel);
+      if (!override) return item;
+      return {
+        ...item,
+        audience: override.audience,
+        reason: override.reason,
+        isSelected:
+          typeof override.isSelected === "boolean"
+            ? override.isSelected
+            : item.isSelected,
+      };
+    });
+
+    // Ensure at least one channel stays selected even if AI suggests all false
+    if (!merged.some((m) => m.isSelected) && merged.length > 0) {
+      merged[0].isSelected = true;
+    }
+
+    return {
+      recommendations: merged,
+      providerLabel: `Gemini AI (${gemini.model})`,
+      usedFallback: false,
+    };
+  } catch (error) {
+    console.warn("Gemini recommendation enhancement unavailable, using deterministic baseline:", error);
+    return {
+      recommendations: baseline,
+      providerLabel: "Template Fallback",
+      usedFallback: true,
+    };
+  }
 }

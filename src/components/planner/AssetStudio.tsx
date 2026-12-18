@@ -49,6 +49,10 @@ interface AssetStudioProps {
   onUpdated: (updatedBrief: unknown) => void;
 }
 
+function formatProviderBadge(provider?: string | null): string {
+  return provider === "LLM" ? "Gemini AI" : "Template Fallback";
+}
+
 function getAssetIcon(assetType: AssetType) {
   switch (assetType) {
     case "AD_COPY":
@@ -456,8 +460,8 @@ export function AssetStudio({
         </p>
         <p className="mt-1 text-xs text-[#68736E]">
           Creates channel-specific ad copy for every approved channel, one shared
-          landing page, and one shared registration form using the offline
-          TemplateGenerationProvider.
+          landing page, and one shared registration form using the configured
+          generation provider (Gemini AI with offline template fallback).
         </p>
         {error ? (
           <p className="mt-3 text-xs text-[#991B1B]">{error}</p>
@@ -491,9 +495,15 @@ export function AssetStudio({
           <span className="font-mono font-semibold text-[#17221E]">
             {approvedCount} / {assets.length}
           </span>{" "}
-          assets approved · Provider:{" "}
-          <span className="font-mono text-[#17221E]">
-            {activeAsset.currentVersion?.generatorProvider ?? "TEMPLATE"}
+          assets approved · Source:{" "}
+          <span
+            className={`inline-flex items-center rounded px-1.5 py-0.5 text-[11px] font-medium ${
+              activeAsset.currentVersion?.generatorProvider === "LLM"
+                ? "bg-[#E6F2ED] text-[#176B50]"
+                : "bg-[#F7F8FA] text-[#68736E]"
+            }`}
+          >
+            {formatProviderBadge(activeAsset.currentVersion?.generatorProvider)}
           </span>
         </p>
         <button
@@ -995,7 +1005,7 @@ export function AssetStudio({
                   <span className="font-mono font-semibold text-[#17221E]">
                     v{ver.versionNumber}{" "}
                     <span className="font-normal text-[#68736E]">
-                      ({ver.generatorProvider})
+                      ({formatProviderBadge(ver.generatorProvider)})
                     </span>
                   </span>
                   <span className="font-mono text-[#68736E]">

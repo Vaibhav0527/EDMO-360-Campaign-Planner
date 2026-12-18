@@ -13,7 +13,7 @@ import { recordAuditLog } from "@/lib/repositories/audit.repository";
 import { findEventBriefById } from "@/lib/repositories/brief.repository";
 import {
   computeEstimatedRegistrations,
-  generateDeterministicRecommendations,
+  generateEnhancedRecommendations,
 } from "@/lib/services/recommendation-engine";
 import {
   approvePlanSchema,
@@ -42,9 +42,10 @@ export async function createEventBrief(
   options: { generateRecommendations?: boolean } = {},
 ) {
   const input = createBriefSchema.parse(rawInput);
-  const generated = options.generateRecommendations
-    ? generateDeterministicRecommendations(input)
-    : [];
+  const enhanced = options.generateRecommendations
+    ? await generateEnhancedRecommendations(input)
+    : null;
+  const generated = enhanced?.recommendations ?? [];
 
   const createdId = await prisma.$transaction(async (tx) => {
     const brief = await tx.eventBrief.create({
@@ -99,6 +100,8 @@ export async function createEventBrief(
           registrationGoal: brief.registrationGoal,
           timezone: brief.timezone,
           channelCount: generated.length,
+          recommendationProvider: enhanced?.providerLabel ?? null,
+          usedFallback: enhanced?.usedFallback ?? false,
         },
       },
       tx,
@@ -243,7 +246,7 @@ export async function generateRecommendationsForBrief(
     WorkflowState.RECOMMENDATIONS_READY,
   );
 
-  const generated = generateDeterministicRecommendations({
+  const enhanced = await generateEnhancedRecommendations({
     eventType: existing.eventType,
     program: existing.program,
     title: existing.title,
@@ -251,6 +254,7 @@ export async function generateRecommendationsForBrief(
     registrationGoal: existing.registrationGoal,
     paidBudget: existing.paidBudget,
   });
+  const generated = enhanced.recommendations;
 
   await prisma.$transaction(async (tx) => {
     await claimBrief(tx, existing);

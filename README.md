@@ -10,7 +10,7 @@ University enrollment teams run multi-channel event campaigns (open houses, prog
 
 **EDMO 360 Campaign Planner** solves this with a structured five-stage workflow (**Brief → Plan → Assets → Review → Launch**) backed by PostgreSQL:
 - **Deterministic planning math** (`floor(budget / assumed CPR)`) clearly labeled as fictional planning assumptions.
-- **Pluggable asset generation** (`TemplateGenerationProvider` offline by default; optional `GeminiGenerationProvider` when `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` are configured).
+- **Gemini AI + Offline Template Fallback:** Uses **Gemini AI** (`gemini-3.8-flash` via `TEXT_GENERATOR_PROVIDER=llm`) for channel recommendations, ad copy, landing pages, registration forms, and conversational planning—with automatic offline `TemplateGenerationProvider` fallback and clear source badges (`Gemini AI` vs. `Template Fallback`).
 - **Server-side compliance & approval gates** that block non-compliant assets, invalidate stale approvals after edits, and enforce role-based access control (`MARKETING` vs. `ADMISSIONS`).
 
 ---
@@ -19,10 +19,10 @@ University enrollment teams run multi-channel event campaigns (open houses, prog
 
 - **Role-Based Access Control (Auth.js + PostgreSQL):** `MARKETING` users have full planner access; `ADMISSIONS` users are blocked across UI, direct URLs (`/access-denied`), and `/api/**` endpoints (`401`/`403`).
 - **Event Brief & Deterministic Recommendations:** Capture event type, program, title, date/time/timezone, target audience, registration goal, and paid USD budget; generate 4–6 channel recommendations with editable budgets and real-time goal coverage.
-- **Creative Asset Studio:** Generates channel-specific ad copy for every approved channel, exactly one shared landing page, and exactly one shared registration form—complete with live channel previews, character counters, and immutable `AssetVersion` history.
+- **Creative Asset Studio:** Generates channel-specific ad copy for every approved channel, exactly one shared landing page, and exactly one shared registration form—complete with live channel previews, character counters, clear `Gemini AI` vs. `Template Fallback` source badges, and immutable `AssetVersion` history.
 - **Centralized Compliance & Review Engine:** Validates Google Search character limits (headline ≤ 30, description ≤ 90), channel limits, prohibited admission/employment/salary guarantees, and explicit email consent on registration forms.
 - **Idempotent Simulated Launch & Audit Log:** Pre-launch readiness checklist, explicit confirmation modal, transactional `SIMULATED_LIVE` launch record (without claiming external ad platform publishing), and searchable chronological `AuditLog`.
-- **Optional Plain-Language Campaign Chat:** Assists marketers using existing business services with explicit confirmation gates before any approval or launch.
+- **Gemini-Powered Campaign Chat Assistant:** Understands natural-language campaign creation, budget adjustments, recommendation explanations, and asset generation/regeneration with prompt-injection defenses, deterministic fallback, and explicit confirmation gates before every approval or launch.
 
 ---
 
@@ -188,8 +188,9 @@ Workflow states on `EventBrief`:
 ## Generation Provider Architecture
 
 `GenerationProvider` (`src/lib/providers/text-generator/types.ts`) defines a unified structured interface for ad copy, landing page content, and registration forms:
-- **`TemplateGenerationProvider`** (`template-provider.ts`): Default offline provider. Uses the event brief, program, date/time/timezone, and target audience to generate structured, channel-appropriate copy with zero external API dependencies.
-- **`GeminiGenerationProvider`** (`gemini-provider.ts`): Optional provider enabled by setting both `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` on the server. Restart after changing these values. This sends fictional brief details to Gemini. Use `TEXT_GENERATOR_PROVIDER=template` to work offline. If Gemini times out, returns invalid data or reports a provider error, generation retries the batch using templates and records the actual provider for each version. The same fallback applies to single-asset regeneration.
+- **`GeminiGenerationProvider`** (`gemini-provider.ts`): Primary AI provider when `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` are configured (defaulting to stable `gemini-3.8-flash`, configurable via `GEMINI_MODEL`). Enforces `12s` request timeouts, transient retries, and strict Zod schema validation, and powers contextual ad copy, landing pages, registration forms, recommendation reasoning, and natural-language chat.
+- **`TemplateGenerationProvider`** (`template-provider.ts`): Offline deterministic fallback provider. Activates automatically when `TEXT_GENERATOR_PROVIDER=template` or when Gemini times out, fails schema validation, or is unavailable. Every generated version and UI badge explicitly shows whether it came from **Gemini AI** or **Template Fallback**.
+- **AI Rate Limiting (`src/lib/rate-limit.ts`):** Sliding-window per-user rate limits (`429 RATE_LIMITED`) protect `/api/chat`, `/api/campaigns/[id]/recommendations`, `/api/campaigns/[id]/assets/generate`, and `/api/campaigns/[id]/assets/[assetId]/regenerate`.
 
 ---
 
@@ -235,25 +236,26 @@ For the full browser suite, use a dedicated test database with fictional seed da
 
 ## Deployment Status & Vercel Instructions
 
-- **Current Deployment URL:** *Not deployed yet — blocked because `vercel` CLI is not authenticated in this environment (`No existing credentials found`).*
+- **Live Deployment URL:** https://edmo-360-campaign-planner-two.vercel.app
 - **Production Readiness:** `package.json` includes `"postinstall": "prisma generate"` and `"build": "prisma generate && next build --webpack"` for Vercel + Supabase PostgreSQL compatibility.
 
-To deploy to Vercel:
-1. Run `vercel login` (or set `VERCEL_TOKEN`) and `vercel link` in the repository root.
-2. Configure Vercel Environment Variables (Production & Preview):
-   - `DATABASE_URL` (Supabase pooler URL, port `6543`, `?pgbouncer=true`)
-   - `DIRECT_URL` (Supabase direct/session URL, port `5432`)
-   - `AUTH_SECRET` (32+ byte random secret)
-   - `AUTH_TRUST_HOST="true"`
-   - `TEXT_GENERATOR_PROVIDER=template` for offline generation, or `TEXT_GENERATOR_PROVIDER=llm` with `GEMINI_API_KEY` for Gemini
-3. Ensure migrations and seed data are applied to the target Supabase database:
+### Required Vercel Environment Variables
+
+Set these in **Vercel Project → Settings → Environment Variables** (Production & Preview) and redeploy:
+- `DATABASE_URL` — Supabase transaction pooler URL (port `6543`, `?pgbouncer=true`)
+- `DIRECT_URL` — Supabase session/direct URL (port `5432`)
+- `AUTH_SECRET` — 32+ byte random secret
+- `AUTH_TRUST_HOST` — `true`
+- `TEXT_GENERATOR_PROVIDER` — `llm`
+- `GEMINI_API_KEY` — Your server-side Google AI Studio API key
+- `GEMINI_MODEL` — `gemini-3.8-flash`
+
+To redeploy:
+1. Trigger **Redeploy** from the Vercel Deployments tab (or push to `main` for automatic GitHub deployment).
+2. If deploying to a fresh Supabase database, run:
    ```bash
    pnpm prisma migrate deploy
    pnpm db:seed
-   ```
-4. Deploy:
-   ```bash
-   vercel --prod
    ```
 
 ---

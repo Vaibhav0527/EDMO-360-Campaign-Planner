@@ -9,6 +9,7 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
   pendingAction?: PendingChatAction | null;
+  providerLabel?: string;
 }
 
 interface CampaignChatPanelProps {
@@ -44,6 +45,10 @@ export function CampaignChatPanel({
         body: JSON.stringify({
           ...payload,
           briefId,
+          history: messages.slice(-6).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
         }),
       });
       const data = await res.json();
@@ -70,6 +75,7 @@ export function CampaignChatPanel({
           role: "assistant",
           text: data.reply,
           pendingAction: data.pendingAction ?? null,
+          providerLabel: data.providerLabel,
         },
       ]);
     } catch {
@@ -131,6 +137,11 @@ export function CampaignChatPanel({
             }`}
           >
             <p className="leading-relaxed">{m.text}</p>
+            {m.role === "assistant" && m.providerLabel ? (
+              <p className="mt-1.5 text-[10px] font-medium text-[#68736E]">
+                Source: {m.providerLabel}
+              </p>
+            ) : null}
             {m.pendingAction ? (
               <div className="mt-2.5 space-y-2 border-t border-[#E0E5E2] pt-2">
                 <p className="text-[11px] font-medium text-[#68736E]">

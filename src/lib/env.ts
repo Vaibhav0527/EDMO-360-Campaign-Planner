@@ -21,6 +21,7 @@ const envSchema = z.object({
   TEXT_GENERATOR_PROVIDER: z.enum(["template", "llm"]).default("template"),
   OPENAI_API_KEY: z.string().optional().default(""),
   GEMINI_API_KEY: z.string().optional().default(""),
+  GEMINI_MODEL: z.string().trim().min(1).optional().default("gemini-3.8-flash"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 

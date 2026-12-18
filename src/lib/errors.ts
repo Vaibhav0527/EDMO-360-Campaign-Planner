@@ -75,6 +75,17 @@ export class ComplianceBlockedError extends AppError {
   }
 }
 
+export class RateLimitError extends AppError {
+  constructor(retryAfterSeconds: number) {
+    super(
+      `Too many AI requests. Please retry in ${retryAfterSeconds} seconds.`,
+      429,
+      "RATE_LIMITED",
+      { retryAfterSeconds },
+    );
+  }
+}
+
 /**
  * Normalizes known application and Zod errors into consistent JSON responses.
  */

@@ -106,7 +106,8 @@ export async function generateAssetsForApprovedPlan(
   }
 
   const context = toBriefContext(brief);
-  const { provider, result } = await generateWithFallback(async (generator) => {
+  const { provider, usedFallback, providerLabel, result } =
+    await generateWithFallback(async (generator) => {
     const [generatedAdCopies, landingPageContent, registrationFormContent] =
       await Promise.all([
         Promise.all(approvedChannels.map(async (channel) => ({
@@ -242,6 +243,8 @@ export async function generateAssetsForApprovedPlan(
         entityId: briefId,
         details: {
           provider: provider.providerType,
+          providerLabel,
+          usedFallback,
           channels: approvedChannels,
           assetCount: desiredAssets.length,
         },
@@ -369,7 +372,12 @@ export async function regenerateAsset(
   }
 
   const context = toBriefContext(brief);
-  const { provider, result: generatedContent } = await generateWithFallback<unknown>(
+  const {
+    provider,
+    usedFallback,
+    providerLabel,
+    result: generatedContent,
+  } = await generateWithFallback<unknown>(
     (generator) => {
       if (asset.assetType === AssetType.AD_COPY && asset.channel) {
         return generator.generateAdCopy(context, asset.channel);
@@ -446,6 +454,8 @@ export async function regenerateAsset(
           title: asset.title,
           versionNumber: nextVersion,
           provider: provider.providerType,
+          providerLabel,
+          usedFallback,
           approvalRevoked: wasApproved,
         },
       },
