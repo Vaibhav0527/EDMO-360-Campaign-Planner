@@ -27,7 +27,7 @@ describe("Phase 8: Gemini AI Upgrade, Fallback, Chat Safety & Rate Limiting", ()
   it("selects GeminiGenerationProvider as primary when TEXT_GENERATOR_PROVIDER=llm and GEMINI_API_KEY are set", () => {
     process.env.TEXT_GENERATOR_PROVIDER = "llm";
     process.env.GEMINI_API_KEY = "test-key";
-    process.env.GEMINI_MODEL = "gemini-3.8-flash";
+    process.env.GEMINI_MODEL = "gemini-3.1-flash-lite";
 
     expect(isGeminiConfigured()).toBe(true);
     const provider = getGenerationProvider();
@@ -67,7 +67,7 @@ describe("Phase 8: Gemini AI Upgrade, Fallback, Chat Safety & Rate Limiting", ()
 
     const provider = new GeminiGenerationProvider({
       apiKey: "test-key",
-      model: "gemini-3.8-flash",
+      model: "gemini-3.1-flash-lite",
       maxRetries: 1,
       fetchFn: mockFetch,
     });

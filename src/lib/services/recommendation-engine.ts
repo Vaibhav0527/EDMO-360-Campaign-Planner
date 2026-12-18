@@ -276,7 +276,6 @@ export async function generateEnhancedRecommendations(
     const gemini = new GeminiGenerationProvider({
       apiKey: process.env.GEMINI_API_KEY,
       model: process.env.GEMINI_MODEL,
-      timeoutMs: 10000,
     });
     const channelList = baseline.map((item) => item.channel).join(", ");
     const prompt = [
@@ -292,6 +291,7 @@ export async function generateEnhancedRecommendations(
 
     const ai = await gemini.requestStructuredJson(prompt, aiRecommendationSchema, {
       temperature: 0.35,
+      maxOutputTokens: 768,
     });
     const byChannel = new Map(ai.recommendations.map((r) => [r.channel, r]));
 

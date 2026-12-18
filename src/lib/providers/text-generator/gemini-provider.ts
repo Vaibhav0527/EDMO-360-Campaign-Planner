@@ -20,23 +20,44 @@ export interface GeminiProviderConfig {
   model?: string;
   timeoutMs?: number;
   maxRetries?: number;
+  overallDeadlineMs?: number;
   fetchFn?: typeof fetch;
 }
 
+const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
+const DEFAULT_GEMINI_TIMEOUT_MS = 45000;
+const DEFAULT_VERCEL_EXECUTION_BUDGET_MS = 52000;
+
 const CHANNEL_GUIDANCE: Record<CampaignChannel, string> = {
-  GOOGLE_SEARCH:
-    "High-intent search copy: crisp, direct keyword-relevant phrasing that fits strict search limits.",
-  META:
-    "Social discovery copy for Instagram/Facebook feeds: engaging, visual, accessible benefit-first hook.",
-  LINKEDIN:
-    "Professional career-oriented tone for working adults: highlight skill growth, format flexibility, and faculty engagement.",
-  RETARGETING:
-    "Warm reminder copy for prior site visitors: emphasize upcoming date, live Q&A, and easy registration.",
-  ORGANIC:
-    "Community and alumni-friendly social post: conversational, informative, shareable.",
-  EMAIL:
-    "Direct inquiry nurture email snippet: personal, clear agenda, date/time/timezone, and registration call to action.",
+  GOOGLE_SEARCH: "Direct high-intent search copy within strict char limits.",
+  META: "Engaging social feed copy with benefit-first hook.",
+  LINKEDIN: "Professional career-oriented tone for working adults.",
+  RETARGETING: "Warm reminder copy highlighting upcoming date and live Q&A.",
+  ORGANIC: "Informative, shareable community & alumni social post.",
+  EMAIL: "Personal inquiry nurture email snippet with clear agenda.",
 };
+
+function resolveConfiguredTimeoutMs(explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit >= 1000) {
+    return explicit;
+  }
+  const envVal = Number(process.env.GEMINI_TIMEOUT_MS);
+  if (Number.isFinite(envVal) && envVal >= 1000) {
+    return Math.min(120000, envVal);
+  }
+  return DEFAULT_GEMINI_TIMEOUT_MS;
+}
+
+function buildThinkingConfig(model: string): Record<string, unknown> | undefined {
+  const normalized = model.toLowerCase();
+  if (normalized.startsWith("gemini-3")) {
+    return { thinkingLevel: "minimal" };
+  }
+  if (normalized.startsWith("gemini-2.5")) {
+    return { thinkingBudget: 0 };
+  }
+  return undefined;
+}
 
 function isRetryableProviderError(error: unknown): boolean {
   if (!(error instanceof AppError)) return false;
@@ -50,7 +71,7 @@ function isRetryableProviderError(error: unknown): boolean {
 /**
  * Optional server-side Gemini provider implementing GenerationProvider.
  * Reads credentials exclusively from server environment variables.
- * Validates structured JSON output via Zod and handles timeouts, retries, and failures.
+ * Validates structured JSON output via Zod and handles timeouts, retries, and diagnostics.
  */
 export class GeminiGenerationProvider implements GenerationProvider {
   public readonly providerType = GeneratorProviderType.LLM;
@@ -58,15 +79,19 @@ export class GeminiGenerationProvider implements GenerationProvider {
   private readonly apiKey: string;
   private readonly timeoutMs: number;
   private readonly maxRetries: number;
+  private readonly overallDeadlineMs: number;
   private readonly fetchFn: typeof fetch;
 
   constructor(config: GeminiProviderConfig = {}) {
     this.apiKey = (config.apiKey ?? process.env.GEMINI_API_KEY ?? "").trim();
     this.model =
-      (config.model ?? process.env.GEMINI_MODEL ?? "gemini-3.8-flash").trim() ||
-      "gemini-3.8-flash";
-    this.timeoutMs = config.timeoutMs ?? 12000;
-    this.maxRetries = config.maxRetries ?? 1;
+      (config.model ?? process.env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL).trim() ||
+      DEFAULT_GEMINI_MODEL;
+    this.timeoutMs = resolveConfiguredTimeoutMs(config.timeoutMs);
+    this.maxRetries = config.maxRetries ?? 2;
+    this.overallDeadlineMs =
+      config.overallDeadlineMs ??
+      Math.max(this.timeoutMs, DEFAULT_VERCEL_EXECUTION_BUDGET_MS);
     this.fetchFn = config.fetchFn ?? fetch;
   }
 
@@ -77,16 +102,36 @@ export class GeminiGenerationProvider implements GenerationProvider {
   public async requestStructuredJson<T>(
     prompt: string,
     schema: z.ZodType<T>,
-    options: { temperature?: number } = {},
+    options: { temperature?: number; maxOutputTokens?: number } = {},
   ): Promise<T> {
+    const deadlineAt = Date.now() + this.overallDeadlineMs;
     let lastError: unknown;
+
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const remainingMs = deadlineAt - Date.now();
+      if (remainingMs <= 1000) {
+        break;
+      }
+      const attemptTimeoutMs = Math.min(this.timeoutMs, remainingMs);
+
       try {
-        return await this.executeStructuredRequest(prompt, schema, options);
+        return await this.executeStructuredRequest(
+          prompt,
+          schema,
+          attempt,
+          attemptTimeoutMs,
+          options,
+        );
       } catch (error) {
         lastError = error;
-        if (attempt < this.maxRetries && isRetryableProviderError(error)) {
-          await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        const postRemainingMs = deadlineAt - Date.now();
+        const backoffMs = 300 * 2 ** attempt;
+        if (
+          attempt < this.maxRetries &&
+          isRetryableProviderError(error) &&
+          postRemainingMs > backoffMs + 2000
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, backoffMs));
           continue;
         }
         throw error;
@@ -98,7 +143,9 @@ export class GeminiGenerationProvider implements GenerationProvider {
   private async executeStructuredRequest<T>(
     prompt: string,
     schema: z.ZodType<T>,
-    options: { temperature?: number },
+    attempt: number,
+    attemptTimeoutMs: number,
+    options: { temperature?: number; maxOutputTokens?: number },
   ): Promise<T> {
     if (!this.apiKey) {
       throw new AppError(
@@ -109,6 +156,17 @@ export class GeminiGenerationProvider implements GenerationProvider {
     }
 
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`;
+    const startedAt = Date.now();
+    const thinkingConfig = buildThinkingConfig(this.model);
+
+    const generationConfig: Record<string, unknown> = {
+      responseMimeType: "application/json",
+      temperature: options.temperature ?? 0.35,
+      maxOutputTokens: options.maxOutputTokens ?? 768,
+    };
+    if (thinkingConfig) {
+      generationConfig.thinkingConfig = thinkingConfig;
+    }
 
     let response: Response;
     try {
@@ -120,20 +178,25 @@ export class GeminiGenerationProvider implements GenerationProvider {
         },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: options.temperature ?? 0.35,
-          },
+          generationConfig,
         }),
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: AbortSignal.timeout(attemptTimeoutMs),
       });
     } catch (error) {
-      if (
+      const durationMs = Date.now() - startedAt;
+      const isTimeout =
         error instanceof Error &&
-        (error.name === "TimeoutError" || error.name === "AbortError")
-      ) {
+        (error.name === "TimeoutError" || error.name === "AbortError");
+      console.warn("[gemini-provider] request failed", {
+        model: this.model,
+        attempt: attempt + 1,
+        durationMs,
+        timeoutMs: attemptTimeoutMs,
+        errorCode: isTimeout ? "PROVIDER_TIMEOUT" : "PROVIDER_UNAVAILABLE",
+      });
+      if (isTimeout) {
         throw new AppError(
-          `Gemini generation timed out after ${this.timeoutMs}ms`,
+          `Gemini generation timed out after ${attemptTimeoutMs}ms`,
           504,
           "PROVIDER_TIMEOUT",
         );
@@ -145,7 +208,15 @@ export class GeminiGenerationProvider implements GenerationProvider {
       );
     }
 
+    const durationMs = Date.now() - startedAt;
+
     if (!response.ok) {
+      console.warn("[gemini-provider] non-OK HTTP status", {
+        model: this.model,
+        attempt: attempt + 1,
+        durationMs,
+        httpStatus: response.status,
+      });
       throw new AppError(
         `Gemini API returned HTTP ${response.status}`,
         502,
@@ -198,6 +269,13 @@ export class GeminiGenerationProvider implements GenerationProvider {
       );
     }
 
+    console.info("[gemini-provider] request succeeded", {
+      model: this.model,
+      attempt: attempt + 1,
+      durationMs,
+      httpStatus: response.status,
+    });
+
     return validated.data;
   }
 
@@ -206,19 +284,18 @@ export class GeminiGenerationProvider implements GenerationProvider {
     channel: CampaignChannel,
   ): Promise<GeneratedAdCopyContent> {
     const limits = CHANNEL_COPY_LIMITS[channel];
-    const guidance = CHANNEL_GUIDANCE[channel];
     const prompt = [
-      `You are an enrollment marketing copywriter for ${brief.institution}.`,
-      `Write unique, channel-tailored ad copy for the ${brief.program} ${brief.eventType} titled "${brief.title}".`,
-      `Channel: ${channel}. Channel style: ${guidance}`,
-      `Target audience: ${brief.audience}. Event timestamp: ${brief.dateTime.toISOString()} (${brief.timezone}).`,
-      `STRICT character limits (never exceed): headline <= ${limits.headlineMax} characters, description <= ${limits.descriptionMax} characters, primaryText <= ${limits.primaryTextMax} characters.`,
-      `Compliance rules: NEVER promise guaranteed admission, guaranteed employment, guaranteed salary, or guaranteed career outcomes.`,
-      `Return ONLY valid JSON with exact keys: headline, description, primaryText, cta.`,
-    ].join("\n");
+      `Enrollment copywriter for ${brief.institution}.`,
+      `Event: ${brief.program} ${brief.eventType} "${brief.title}" on ${brief.dateTime.toISOString()} (${brief.timezone}).`,
+      `Channel: ${channel} (${CHANNEL_GUIDANCE[channel]}). Audience: ${brief.audience}.`,
+      `Limits: headline <= ${limits.headlineMax} chars, description <= ${limits.descriptionMax} chars, primaryText <= ${limits.primaryTextMax} chars.`,
+      `Never promise admission, employment, salary, or career outcomes.`,
+      `JSON keys: headline, description, primaryText, cta.`,
+    ].join(" ");
 
     return this.requestStructuredJson(prompt, adCopyContentSchema, {
-      temperature: 0.45,
+      temperature: 0.4,
+      maxOutputTokens: 384,
     });
   }
 
@@ -226,16 +303,16 @@ export class GeminiGenerationProvider implements GenerationProvider {
     brief: BriefContext,
   ): Promise<GeneratedLandingPageContent> {
     const prompt = [
-      `You are an enrollment marketing copywriter for ${brief.institution}.`,
-      `Write an event landing page for the ${brief.program} ${brief.eventType} titled "${brief.title}".`,
-      `Target audience: ${brief.audience}. Event timestamp: ${brief.dateTime.toISOString()} (${brief.timezone}).`,
-      `Use "admissions@connected.example.edu" as contactEmail.`,
-      `Compliance rules: NEVER promise guaranteed admission, employment, salary, or career outcomes.`,
-      `Return ONLY valid JSON with exact keys: title, heroHeadline, heroSubheadline, eventSummary, valuePropositions (array of 3 concise non-empty strings), ctaLabel, contactEmail.`,
-    ].join("\n");
+      `Enrollment copywriter for ${brief.institution}.`,
+      `Landing page for ${brief.program} ${brief.eventType} "${brief.title}" on ${brief.dateTime.toISOString()} (${brief.timezone}).`,
+      `Audience: ${brief.audience}. contactEmail: "admissions@connected.example.edu".`,
+      `Never promise admission, employment, salary, or career outcomes.`,
+      `JSON keys: title, heroHeadline, heroSubheadline, eventSummary, valuePropositions (3 strings), ctaLabel, contactEmail.`,
+    ].join(" ");
 
     return this.requestStructuredJson(prompt, landingPageContentSchema, {
       temperature: 0.4,
+      maxOutputTokens: 640,
     });
   }
 
@@ -243,18 +320,14 @@ export class GeminiGenerationProvider implements GenerationProvider {
     brief: BriefContext,
   ): Promise<GeneratedRegistrationFormContent> {
     const prompt = [
-      `You are an enrollment operations designer for ${brief.institution}.`,
-      `Create an event registration form JSON definition for the ${brief.program} ${brief.eventType} titled "${brief.title}" targeting "${brief.audience}".`,
-      `Requirements:`,
-      `- hasEmailConsentField MUST be boolean true.`,
-      `- emailConsentText MUST be an explicit opt-in consent statement for receiving ${brief.institution} ${brief.program} event emails.`,
-      `- fields MUST include full_name (type "text", required true) and email (type "email", required true), plus 1-2 relevant contextual fields (type "text" or "select").`,
-      `- Do NOT put the consent checkbox inside fields; consent is rendered separately via hasEmailConsentField and emailConsentText.`,
-      `Return ONLY valid JSON with exact keys: title, fields, hasEmailConsentField, emailConsentText, submitLabel.`,
-    ].join("\n");
+      `Registration form JSON for ${brief.institution} ${brief.program} ${brief.eventType} "${brief.title}" (${brief.audience}).`,
+      `hasEmailConsentField: true, explicit opt-in emailConsentText, fields with full_name (text, required true), email (email, required true), and 1-2 contextual fields (text/select).`,
+      `JSON keys: title, fields, hasEmailConsentField, emailConsentText, submitLabel.`,
+    ].join(" ");
 
     return this.requestStructuredJson(prompt, registrationFormContentSchema, {
       temperature: 0.3,
+      maxOutputTokens: 512,
     });
   }
 }

@@ -21,7 +21,8 @@ const envSchema = z.object({
   TEXT_GENERATOR_PROVIDER: z.enum(["template", "llm"]).default("template"),
   OPENAI_API_KEY: z.string().optional().default(""),
   GEMINI_API_KEY: z.string().optional().default(""),
-  GEMINI_MODEL: z.string().trim().min(1).optional().default("gemini-3.8-flash"),
+  GEMINI_MODEL: z.string().trim().min(1).optional().default("gemini-3.1-flash-lite"),
+  GEMINI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).optional().default(45000),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
 });
 

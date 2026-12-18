@@ -8,6 +8,8 @@ interface RouteContext {
   params: Promise<{ id: string; assetId: string }>;
 }
 
+export const maxDuration = 60;
+
 export async function POST(
   _request: NextRequest,
   context: RouteContext,

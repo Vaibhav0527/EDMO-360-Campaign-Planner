@@ -195,7 +195,6 @@ async function handleWithGemini(
   const gemini = new GeminiGenerationProvider({
     apiKey: process.env.GEMINI_API_KEY,
     model: process.env.GEMINI_MODEL,
-    timeoutMs: 12000,
   });
   const providerLabel = `Gemini AI (${gemini.model})`;
 
@@ -256,6 +255,7 @@ async function handleWithGemini(
   try {
     parsed = await gemini.requestStructuredJson(prompt, aiChatIntentSchema, {
       temperature: 0.25,
+      maxOutputTokens: 640,
     });
   } catch (error) {
     console.warn("Gemini chat fallback to deterministic parser:", error);

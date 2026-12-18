@@ -5,6 +5,8 @@ import { handleApiError } from "@/lib/errors";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { handleChatCommand } from "@/lib/services/chat-planner.service";
 
+export const maxDuration = 60;
+
 const chatRequestSchema = z.object({
   message: z.string().max(1000).optional(),
   briefId: z.string().nullable().optional(),

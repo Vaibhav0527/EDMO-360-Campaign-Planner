@@ -37,6 +37,29 @@ const TX_OPTIONS = {
   timeout: 45000,
 };
 
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < items.length) {
+      const current = nextIndex++;
+      results[current] = await fn(items[current]);
+    }
+  }
+
+  const workers = Array.from(
+    { length: Math.min(concurrency, items.length) },
+    () => worker(),
+  );
+  await Promise.all(workers);
+  return results;
+}
+
 function toBriefContext(brief: {
   institution: string;
   eventType: string;
@@ -108,17 +131,51 @@ export async function generateAssetsForApprovedPlan(
   const context = toBriefContext(brief);
   const { provider, usedFallback, providerLabel, result } =
     await generateWithFallback(async (generator) => {
-    const [generatedAdCopies, landingPageContent, registrationFormContent] =
-      await Promise.all([
-        Promise.all(approvedChannels.map(async (channel) => ({
-          channel,
-          content: await generator.generateAdCopy(context, channel),
-        }))),
-        generator.generateLandingPage(context),
-        generator.generateRegistrationForm(context),
-      ]);
-    return { generatedAdCopies, landingPageContent, registrationFormContent };
-  });
+      type AssetGenTask =
+        | { kind: "AD_COPY"; channel: CampaignChannel }
+        | { kind: "LANDING_PAGE" }
+        | { kind: "REGISTRATION_FORM" };
+
+      const tasks: AssetGenTask[] = [
+        ...approvedChannels.map(
+          (channel): AssetGenTask => ({ kind: "AD_COPY", channel }),
+        ),
+        { kind: "LANDING_PAGE" },
+        { kind: "REGISTRATION_FORM" },
+      ];
+
+      const taskResults = await mapWithConcurrency(tasks, 3, async (task) => {
+        if (task.kind === "AD_COPY") {
+          return {
+            kind: "AD_COPY" as const,
+            channel: task.channel,
+            content: await generator.generateAdCopy(context, task.channel),
+          };
+        }
+        if (task.kind === "LANDING_PAGE") {
+          return {
+            kind: "LANDING_PAGE" as const,
+            content: await generator.generateLandingPage(context),
+          };
+        }
+        return {
+          kind: "REGISTRATION_FORM" as const,
+          content: await generator.generateRegistrationForm(context),
+        };
+      });
+
+      const generatedAdCopies = taskResults
+        .filter((r) => r.kind === "AD_COPY")
+        .map((r) => ({ channel: r.channel, content: r.content }));
+      const landingPageContent = taskResults.find(
+        (r) => r.kind === "LANDING_PAGE",
+      )!.content;
+      const registrationFormContent = taskResults.find(
+        (r) => r.kind === "REGISTRATION_FORM",
+      )!.content;
+
+      return { generatedAdCopies, landingPageContent, registrationFormContent };
+    });
   const { generatedAdCopies, landingPageContent, registrationFormContent } = result;
 
   const desiredAssets: Array<{

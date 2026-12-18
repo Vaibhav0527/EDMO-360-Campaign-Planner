@@ -10,7 +10,7 @@ University enrollment teams run multi-channel event campaigns (open houses, prog
 
 **EDMO 360 Campaign Planner** solves this with a structured five-stage workflow (**Brief → Plan → Assets → Review → Launch**) backed by PostgreSQL:
 - **Deterministic planning math** (`floor(budget / assumed CPR)`) clearly labeled as fictional planning assumptions.
-- **Gemini AI + Offline Template Fallback:** Uses **Gemini AI** (`gemini-3.8-flash` via `TEXT_GENERATOR_PROVIDER=llm`) for channel recommendations, ad copy, landing pages, registration forms, and conversational planning—with automatic offline `TemplateGenerationProvider` fallback and clear source badges (`Gemini AI` vs. `Template Fallback`).
+- **Gemini AI + Offline Template Fallback:** Uses **Gemini AI** (`gemini-3.1-flash-lite` via `TEXT_GENERATOR_PROVIDER=llm`) for channel recommendations, ad copy, landing pages, registration forms, and conversational planning—with automatic offline `TemplateGenerationProvider` fallback and clear source badges (`Gemini AI` vs. `Template Fallback`).
 - **Server-side compliance & approval gates** that block non-compliant assets, invalidate stale approvals after edits, and enforce role-based access control (`MARKETING` vs. `ADMISSIONS`).
 
 ---
@@ -188,7 +188,7 @@ Workflow states on `EventBrief`:
 ## Generation Provider Architecture
 
 `GenerationProvider` (`src/lib/providers/text-generator/types.ts`) defines a unified structured interface for ad copy, landing page content, and registration forms:
-- **`GeminiGenerationProvider`** (`gemini-provider.ts`): Primary AI provider when `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` are configured (defaulting to stable `gemini-3.8-flash`, configurable via `GEMINI_MODEL`). Enforces `12s` request timeouts, transient retries, and strict Zod schema validation, and powers contextual ad copy, landing pages, registration forms, recommendation reasoning, and natural-language chat.
+- **`GeminiGenerationProvider`** (`gemini-provider.ts`): Primary AI provider when `TEXT_GENERATOR_PROVIDER=llm` and `GEMINI_API_KEY` are configured (defaulting to low-latency `gemini-3.1-flash-lite` with `thinkingLevel: "minimal"`, configurable via `GEMINI_MODEL`). Enforces `45s` request timeouts (`GEMINI_TIMEOUT_MS`), bounded exponential-backoff retries within Vercel's `60s` `maxDuration`, and strict Zod schema validation across ad copy, landing pages, registration forms, recommendation reasoning, and natural-language chat.
 - **`TemplateGenerationProvider`** (`template-provider.ts`): Offline deterministic fallback provider. Activates automatically when `TEXT_GENERATOR_PROVIDER=template` or when Gemini times out, fails schema validation, or is unavailable. Every generated version and UI badge explicitly shows whether it came from **Gemini AI** or **Template Fallback**.
 - **AI Rate Limiting (`src/lib/rate-limit.ts`):** Sliding-window per-user rate limits (`429 RATE_LIMITED`) protect `/api/chat`, `/api/campaigns/[id]/recommendations`, `/api/campaigns/[id]/assets/generate`, and `/api/campaigns/[id]/assets/[assetId]/regenerate`.
 
@@ -248,7 +248,8 @@ Set these in **Vercel Project → Settings → Environment Variables** (Producti
 - `AUTH_TRUST_HOST` — `true`
 - `TEXT_GENERATOR_PROVIDER` — `llm`
 - `GEMINI_API_KEY` — Your server-side Google AI Studio API key
-- `GEMINI_MODEL` — `gemini-3.8-flash`
+- `GEMINI_MODEL` — `gemini-3.1-flash-lite`
+- `GEMINI_TIMEOUT_MS` — `45000`
 
 To redeploy:
 1. Trigger **Redeploy** from the Vercel Deployments tab (or push to `main` for automatic GitHub deployment).
